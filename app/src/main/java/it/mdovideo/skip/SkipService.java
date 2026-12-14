@@ -36,7 +36,7 @@ public class SkipService extends AccessibilityService {
     private String previousState="";
     @Override protected void onServiceConnected(){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
-        Diagnostics.add(this,"Servizio connesso (0.2.1)");
+        Diagnostics.add(this,"Servizio connesso (0.2.2)");
         schedule(0);
     }
     private void schedule(long ms){
@@ -58,17 +58,32 @@ public class SkipService extends AccessibilityService {
     private static String label(CharSequence c){return c==null?"":c.toString().trim().toLowerCase(Locale.ROOT).replace('’','\'').replaceAll("\\s+"," ");}
     private static boolean has(AccessibilityNodeInfo n,Set<String> s){return s.contains(label(n.getText()))||s.contains(label(n.getContentDescription()));}
     private static String id(AccessibilityNodeInfo n){String v=n.getViewIdResourceName();return v==null?"":v.substring(v.lastIndexOf('/')+1);}
+    private static boolean adText(String t){
+        if(AD_LABELS.contains(t))return true;
+        if(t.matches("^(sponsorizzato|sponsorizzata|sponsored|annuncio|pubblicità|ad|advertisement)[\\s·•:,.–—-]+[0-9]+\\s*(di|of|/)\\s*[0-9]+.*"))return true;
+        if(t.matches("^(sponsorizzato|sponsorizzata|sponsored|annuncio|pubblicità|ad|advertisement)\\s*[·•:,.–—-].*"))return true;
+        return t.equals("visita inserzionista")||t.equals("visita l'inserzionista")||t.equals("visit advertiser")||t.equals("about this ad")||t.equals("informazioni sull'annuncio");
+    }
+    private static boolean skipId(String i){
+        return SKIP_IDS.contains(i)||i.matches("^(ad_)?skip_ad_(button|text|container|label|view|layout)(_[a-z0-9]+)?$")||i.matches("^ad_skip_(button|text|container|label|view|layout)(_[a-z0-9]+)?$");
+    }
+    private static boolean shortSkip(String t){
+        return SHORT_SKIP.contains(t)||t.matches("^(salta|skip|ignora)\\s*[\\p{P}\\p{S}\\uFE0F\\u200D\\s]+$")||t.matches("^(salta|skip)\\s*[,·:]?\\s*(pulsante|button)$");
+    }
+    private static boolean shortSkipNode(AccessibilityNodeInfo n){return shortSkip(label(n.getText()))||shortSkip(label(n.getContentDescription()));}
+    private static boolean fullSkip(String t){
+        if(SKIP.contains(t))return true;
+        return t.matches("^(salta|skip|ignora)\\s+(l'annuncio|gli annunci|annuncio|annunci|la pubblicità|pubblicità|ad|ads|advertisement)([\\s\\p{P}\\p{S}]*|\\s*[,·:]?\\s*(pulsante|button))$");
+    }
+    private static boolean fullSkipNode(AccessibilityNodeInfo n){return fullSkip(label(n.getText()))||fullSkip(label(n.getContentDescription()));}
     private static boolean adMarker(AccessibilityNodeInfo n){
-        String t=label(n.getText()),d=label(n.getContentDescription());
-        return AD_IDS.contains(id(n))||SKIP_IDS.contains(id(n))||AD_LABELS.contains(t)||AD_LABELS.contains(d)
-            ||t.matches("(annuncio|pubblicità|ad)\\s+[0-9]+\\s*(di|of|/)\\s*[0-9]+.*")
-            ||d.matches("(annuncio|pubblicità|ad)\\s+[0-9]+\\s*(di|of|/)\\s*[0-9]+.*");
+        return AD_IDS.contains(id(n))||skipId(id(n))||adText(label(n.getText()))||adText(label(n.getContentDescription()));
     }
     private static int score(AccessibilityNodeInfo n,boolean ad){
         if(!n.isVisibleToUser()||!n.isEnabled())return 0;
-        if(SKIP_IDS.contains(id(n)))return n.isClickable()?100:90;
-        if(has(n,SKIP))return n.isClickable()?80:70;
-        if(ad&&has(n,SHORT_SKIP))return n.isClickable()?60:50;
+        if(skipId(id(n)))return n.isClickable()?100:90;
+        if(fullSkipNode(n))return n.isClickable()?80:70;
+        if(ad&&shortSkipNode(n))return n.isClickable()?60:50;
         return 0;
     }
     private static boolean actionClick(AccessibilityNodeInfo n){
@@ -122,15 +137,16 @@ public class SkipService extends AccessibilityService {
         lastYouTube=now;
         ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();ArrayList<AccessibilityNodeInfo> nodes=new ArrayList<>();q.add(root);
         AccessibilityNodeInfo skip=null,enter=null;
-        boolean ad=false,exit=false,shortSeen=false;
+        boolean ad=false,exit=false,shortSeen=false,disabledSkip=false;
         try{
             while(!q.isEmpty()&&nodes.size()<3000){
                 AccessibilityNodeInfo n=q.removeFirst();nodes.add(n);
                 if(n.isVisibleToUser()){
-                    if(adMarker(n)||has(n,SKIP))ad=true;
+                    if(adMarker(n)||fullSkipNode(n))ad=true;
                     if(has(n,EXIT))exit=true;
                     if(has(n,ENTER))enter=n;
-                    if(has(n,SHORT_SKIP))shortSeen=true;
+                    if(shortSkipNode(n))shortSeen=true;
+                    if((shortSkipNode(n)||fullSkipNode(n)||skipId(id(n)))&&!n.isEnabled())disabledSkip=true;
                 }
                 for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo c=n.getChild(i);if(c!=null)q.add(c);}
             }
@@ -142,12 +158,12 @@ public class SkipService extends AccessibilityService {
             if(enter!=null&&!ad&&!restorePending)wantedFull=false;
             if(restorePending&&lastAd>=0&&now-lastAd>4000){restorePending=false;wantedFull=false;}
             boolean allowed=skipEnabled&&(!prefs.getBoolean("onlyFull",true)||wantedFull||exit||landscape);
-            report("YT | "+(wantedFull||exit?"fullscreen":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(filtro fullscreen)"):shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+(nodes.size()>=3000?">=3000":nodes.size()/100*100+"+"));
+            report("YT | "+(wantedFull||exit?"fullscreen":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(filtro fullscreen)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
             if(skip==null)forceTap=false;
             if(allowed&&skip!=null&&!gestureRunning&&(lastSkip<0||now-lastSkip>1100)){
                 lastSkip=now;
                 boolean clicked=!forceTap&&actionClick(skip);
-                if(clicked){forceTap=true;Diagnostics.add(this,"ACTION_CLICK accettato: "+(SKIP_IDS.contains(id(skip))?id(skip):"testo Salta"));}
+                if(clicked){forceTap=true;Diagnostics.add(this,"ACTION_CLICK accettato: "+(skipId(id(skip))?id(skip):"testo Salta"));}
                 else{
                     boolean sent=tap(skip);
                     forceTap=false;

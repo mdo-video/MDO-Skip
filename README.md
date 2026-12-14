@@ -20,3 +20,6 @@ Aprire il progetto con Android Studio (JDK 17, SDK 35, Gradle 8.9) oppure carica
 
 ## 0.2.1
 Riconoscimento aggiuntivo dei controlli Salta, ricerca periodica solo quando YouTube è attivo, tocco sul rettangolo del pulsante identificato se il click non funziona, rilevamento orientamento orizzontale per il filtro fullscreen. Il servizio richiede anche la capacità di eseguire gesti. Nessun tocco a coordinate fisse. I risultati su dispositivo restano da verificare.
+
+## 0.2.2
+Riconosce indicatori pubblicitari composti (es. Sponsorizzato · 2 di 2, Visita inserzionista) e varianti del pulsante Salta con simboli o descrizioni di accessibilità. La diagnostica distingue pulsanti disabilitati da quelli non esposti. Nessun tocco a coordinate fisse. Verifica su tablet necessaria.
