@@ -26,3 +26,6 @@ Riconosce indicatori pubblicitari composti (es. Sponsorizzato · 2 di 2, Visita 
 
 ## 0.3.0 AI Vision
 Fallback OCR locale ML Kit (modello latino incluso), opzionale e disattivato inizialmente. Richiede Android 11+, screenshot della finestra da Android 14; su Android 11–13 ritaglia la finestra attiva di YouTube. Verifica contesto annuncio, un solo candidato Salta e posizione coerente in due immagini consecutive prima di inviare un tocco; non tenta di aggirare schermate protette. Nessuna immagine o testo OCR salvati dall'app; diagnostica limitata agli stati. Confermare funzionamento sul dispositivo. OTA invariato.
+
+## 0.4.0
+Silenziamento facoltativo del volume multimediale durante annunci player identificati da indicatori specifici, non dal solo testo sponsorizzato. Due osservazioni, ripristino a fine annuncio/uscita/interruzione, rispetto delle modifiche manuali del volume, limite di sicurezza due minuti. Android usa un flusso audio condiviso: altri audio concomitanti possono essere coinvolti; un arresto forzato può richiedere il ripristino manuale. AI Vision resta opzionale. Workflow con test e massimo tre tentativi solo per errori temporanei di rete, mantenendo la firma OTA.

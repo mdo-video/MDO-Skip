@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
         permission.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); l.addView(permission);
         addSwitch(l,"Salta annunci disponibili", "skip");
         addSwitch(l,"Mantieni tutto schermo", "fullscreen");
+        addSwitch(l,"Silenzia pubblicità", "mute_ads",false);
+        l.addView(text("Solo annunci del player riconosciuti. Agisce sul volume multimediale del dispositivo, anche su altri audio contemporanei; ripristina il volume alla fine dell’annuncio o all’uscita da YouTube. In caso di arresto forzato può essere necessario ripristinarlo manualmente.",13,0xffb7c8c8));
         addSwitch(l,"Salta solo a tutto schermo", "onlyFull");
         l.addView(text("Per verificare il salto anche se YouTube non espone il controllo tutto schermo, disattiva temporaneamente questa opzione.", 13, 0xffb7c8c8));
         Switch vision=new Switch(this); vision.setText("AI Vision • riconoscimento visivo"); vision.setTextSize(17); vision.setTextColor(0xffe6f4f1); vision.setPadding(0,dp(14),0,dp(14));
@@ -76,9 +78,10 @@ public class MainActivity extends Activity {
           })
           .setNegativeButton("Svuota",(d,w)->Diagnostics.clear(this)).show();
     }
-    private void addSwitch(LinearLayout l,String label,String key) {
+    private void addSwitch(LinearLayout l,String label,String key) {addSwitch(l,label,key,true);}
+    private void addSwitch(LinearLayout l,String label,String key,boolean defaultValue) {
         Switch s = new Switch(this); s.setText(label); s.setTextSize(17); s.setTextColor(0xffe6f4f1); s.setPadding(0,dp(14),0,dp(14));
-        s.setChecked(prefs.getBoolean(key,true)); s.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean(key,checked).apply()); l.addView(s);
+        s.setChecked(prefs.getBoolean(key,defaultValue)); s.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean(key,checked).apply()); l.addView(s);
     }
     @Override protected void onResume() {
         super.onResume(); if(status == null) return;

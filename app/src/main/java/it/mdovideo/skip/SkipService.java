@@ -33,6 +33,7 @@ public class SkipService extends AccessibilityService {
     private boolean scheduled,wantedFull,restorePending,gestureRunning,forceTap;
     private SharedPreferences prefs;
     private VisionEngine vision;
+    private AdAudio adAudio;
     private long lastVision=-1;
     private boolean visionAllowed;
     private int visionWindow=-1;
@@ -40,7 +41,8 @@ public class SkipService extends AccessibilityService {
     private String previousState="";
     @Override protected void onServiceConnected(){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
-        Diagnostics.add(this,"Servizio connesso (0.3.0)");
+        adAudio=new AdAudio(this);
+        Diagnostics.add(this,"Servizio connesso (0.4.0)");
         schedule(0);
     }
     private void schedule(long ms){
@@ -129,27 +131,31 @@ public class SkipService extends AccessibilityService {
     private void report(String s){if(!s.equals(previousState)){previousState=s;Diagnostics.add(this,s);}}
     private void scan(){
         if(prefs==null)return;
-        boolean skipEnabled=prefs.getBoolean("skip",true),fullEnabled=prefs.getBoolean("fullscreen",true);
-        if(!skipEnabled&&!fullEnabled){reset();return;}
+        boolean skipEnabled=prefs.getBoolean("skip",true),fullEnabled=prefs.getBoolean("fullscreen",true),muteEnabled=prefs.getBoolean("mute_ads",false);
+        android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+        if((!skipEnabled&&!fullEnabled&&!muteEnabled)||(pm!=null&&!pm.isInteractive())){if(adAudio!=null)adAudio.stop();reset();return;}
         AccessibilityNodeInfo root=getRootInActiveWindow();
         long now=SystemClock.elapsedRealtime();
         if(root==null){
+            if(adAudio!=null)adAudio.stop();
             report("Interfaccia non disponibile");
             if(lastYouTube>=0&&now-lastYouTube<2500)schedule(400);else reset();
             return;
         }
         if(!YT.contentEquals(root.getPackageName()==null?"":root.getPackageName())){
-            root.recycle();reset();report("YouTube non in primo piano");return;
+            root.recycle();if(adAudio!=null)adAudio.stop();reset();report("YouTube non in primo piano");return;
         }
         lastYouTube=now;
         ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();ArrayList<AccessibilityNodeInfo> nodes=new ArrayList<>();q.add(root);
         AccessibilityNodeInfo skip=null,enter=null;
-        boolean ad=false,exit=false,shortSeen=false,disabledSkip=false;
+        boolean ad=false,playerAd=false,exit=false,shortSeen=false,disabledSkip=false;
         try{
             while(!q.isEmpty()&&nodes.size()<3000){
                 AccessibilityNodeInfo n=q.removeFirst();nodes.add(n);
                 if(n.isVisibleToUser()){
                     if(adMarker(n)||fullSkipNode(n))ad=true;
+                    String ni=id(n);
+                    if(skipId(ni)||fullSkipNode(n)||ni.equals("ad_countdown")||ni.equals("ad_duration_remaining")||ni.equals("ad_progress")||ni.equals("ad_progress_bar"))playerAd=true;
                     if(has(n,EXIT))exit=true;
                     if(has(n,ENTER))enter=n;
                     if(shortSkipNode(n))shortSeen=true;
@@ -163,7 +169,8 @@ public class SkipService extends AccessibilityService {
             if(exit&&(manualExitAt<0||now-manualExitAt>2000)){wantedFull=true;restorePending=false;}
             if(ad){lastAd=now;if(wantedFull)restorePending=true;}
             if(enter!=null&&!ad&&!restorePending)wantedFull=false;
-            if(restorePending&&lastAd>=0&&now-lastAd>4000){restorePending=false;wantedFull=false;}
+            if(restorePending&&lastAd>=0&&now-lastAd>6000){restorePending=false;wantedFull=false;}
+            if(adAudio!=null)adAudio.update(muteEnabled,true,playerAd,now);
             boolean allowed=skipEnabled&&(!prefs.getBoolean("onlyFull",true)||wantedFull||exit||landscape);
             report("YT | "+(wantedFull||exit?"fullscreen":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(filtro fullscreen)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
             visionAllowed=allowed&&skip==null&&!disabledSkip&&prefs.getBoolean("vision",false);
@@ -204,6 +211,7 @@ public class SkipService extends AccessibilityService {
         long now=SystemClock.elapsedRealtime();if(lastSkip>=0&&now-lastSkip<1500)return false;
         lastSkip=now;return tapRect(new Rect(bounds));
     }
-    @Override public void onInterrupt(){h.removeCallbacks(scanTask);scheduled=false;reset();}
-    @Override public void onDestroy(){visionAllowed=false;if(vision!=null)vision.close();h.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public void onInterrupt(){if(adAudio!=null)adAudio.stop();h.removeCallbacks(scanTask);scheduled=false;reset();}
+    @Override public boolean onUnbind(android.content.Intent intent){if(adAudio!=null)adAudio.stop();h.removeCallbacks(scanTask);scheduled=false;reset();return super.onUnbind(intent);}
+    @Override public void onDestroy(){if(adAudio!=null)adAudio.stop();visionAllowed=false;if(vision!=null)vision.close();h.removeCallbacksAndMessages(null);super.onDestroy();}
 }

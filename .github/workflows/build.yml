@@ -5,6 +5,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -25,6 +26,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Test ad audio policy
+        run: |
+          mkdir -p /tmp/mdo-tests
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdAudioPolicy.java app/tests/AdAudioPolicyTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.AdAudioPolicyTest
       - name: Prepare permanent signing key
         env:
           SIGNING_JSON: ${{ secrets.MDO_SKIP_SIGNING }}
@@ -50,12 +56,25 @@ jobs:
         run: |
           mkdir -p dist
           if [[ -n "$MDO_SIGNING_FILE" ]]; then
-            gradle :app:assembleRelease --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk dist/MDO-Skip.apk
+            task=assembleRelease
+            apk=app/build/outputs/apk/release/app-release.apk
           else
-            gradle :app:assembleDebug --stacktrace
-            cp app/build/outputs/apk/debug/app-debug.apk dist/MDO-Skip.apk
+            task=assembleDebug
+            apk=app/build/outputs/apk/debug/app-debug.apk
           fi
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle ":app:$task" --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/mdo-build.log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eqi 'status code (429|500|502|503|504)|Read timed out|Connection reset|Connect timed out' "$RUNNER_TEMP/mdo-build.log"; then
+              exit 1
+            fi
+            echo "Temporary dependency download failure; retry $attempt"
+            sleep "$((attempt * 30))"
+          done
+          test -s "$apk"
+          cp "$apk" dist/MDO-Skip.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/MDO-Skip.apk
           python3 - <<'PY'
           import re, pathlib, hashlib, json
