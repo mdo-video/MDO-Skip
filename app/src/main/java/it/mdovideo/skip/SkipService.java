@@ -32,11 +32,15 @@ public class SkipService extends AccessibilityService {
     private final Runnable scanTask=()->{scheduled=false;scan();};
     private boolean scheduled,wantedFull,restorePending,gestureRunning,forceTap;
     private SharedPreferences prefs;
+    private VisionEngine vision;
+    private long lastVision=-1;
+    private boolean visionAllowed;
+    private int visionWindow=-1;
     private long lastAd=-1,lastSkip=-1,lastRestore=-1,manualExitAt=-1,lastYouTube=-1;
     private String previousState="";
     @Override protected void onServiceConnected(){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
-        Diagnostics.add(this,"Servizio connesso (0.2.2)");
+        Diagnostics.add(this,"Servizio connesso (0.3.0)");
         schedule(0);
     }
     private void schedule(long ms){
@@ -54,11 +58,11 @@ public class SkipService extends AccessibilityService {
         }
         schedule(80);
     }
-    private void reset(){wantedFull=false;restorePending=false;lastAd=-1;forceTap=false;}
-    private static String label(CharSequence c){return c==null?"":c.toString().trim().toLowerCase(Locale.ROOT).replace('’','\'').replaceAll("\\s+"," ");}
+    private void reset(){wantedFull=false;restorePending=false;lastAd=-1;forceTap=false;visionAllowed=false;visionWindow=-1;if(vision!=null)vision.reset();}
+    static String label(CharSequence c){return c==null?"":c.toString().trim().toLowerCase(Locale.ROOT).replace('’','\'').replaceAll("\\s+"," ");}
     private static boolean has(AccessibilityNodeInfo n,Set<String> s){return s.contains(label(n.getText()))||s.contains(label(n.getContentDescription()));}
     private static String id(AccessibilityNodeInfo n){String v=n.getViewIdResourceName();return v==null?"":v.substring(v.lastIndexOf('/')+1);}
-    private static boolean adText(String t){
+    static boolean adText(String t){
         if(AD_LABELS.contains(t))return true;
         if(t.matches("^(sponsorizzato|sponsorizzata|sponsored|annuncio|pubblicità|ad|advertisement)[\\s·•:,.–—-]+[0-9]+\\s*(di|of|/)\\s*[0-9]+.*"))return true;
         if(t.matches("^(sponsorizzato|sponsorizzata|sponsored|annuncio|pubblicità|ad|advertisement)\\s*[·•:,.–—-].*"))return true;
@@ -67,11 +71,11 @@ public class SkipService extends AccessibilityService {
     private static boolean skipId(String i){
         return SKIP_IDS.contains(i)||i.matches("^(ad_)?skip_ad_(button|text|container|label|view|layout)(_[a-z0-9]+)?$")||i.matches("^ad_skip_(button|text|container|label|view|layout)(_[a-z0-9]+)?$");
     }
-    private static boolean shortSkip(String t){
+    static boolean shortSkip(String t){
         return SHORT_SKIP.contains(t)||t.matches("^(salta|skip|ignora)\\s*[\\p{P}\\p{S}\\uFE0F\\u200D\\s]+$")||t.matches("^(salta|skip)\\s*[,·:]?\\s*(pulsante|button)$");
     }
     private static boolean shortSkipNode(AccessibilityNodeInfo n){return shortSkip(label(n.getText()))||shortSkip(label(n.getContentDescription()));}
-    private static boolean fullSkip(String t){
+    static boolean fullSkip(String t){
         if(SKIP.contains(t))return true;
         return t.matches("^(salta|skip|ignora)\\s+(l'annuncio|gli annunci|annuncio|annunci|la pubblicità|pubblicità|ad|ads|advertisement)([\\s\\p{P}\\p{S}]*|\\s*[,·:]?\\s*(pulsante|button))$");
     }
@@ -104,8 +108,11 @@ public class SkipService extends AccessibilityService {
         if(p!=null)p.recycle();return false;
     }
     private boolean tap(AccessibilityNodeInfo n){
-        if(gestureRunning||!n.isVisibleToUser()||!n.isEnabled())return false;
-        Rect b=new Rect();n.getBoundsInScreen(b);
+        if(!n.isVisibleToUser()||!n.isEnabled())return false;
+        Rect b=new Rect();n.getBoundsInScreen(b);return tapRect(b);
+    }
+    private boolean tapRect(Rect b){
+        if(gestureRunning)return false;
         android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
         ((android.view.WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
         if(b.isEmpty()||!b.intersect(0,0,dm.widthPixels,dm.heightPixels)||b.width()>dm.widthPixels*0.75||b.height()>dm.heightPixels*0.40)return false;
@@ -159,7 +166,14 @@ public class SkipService extends AccessibilityService {
             if(restorePending&&lastAd>=0&&now-lastAd>4000){restorePending=false;wantedFull=false;}
             boolean allowed=skipEnabled&&(!prefs.getBoolean("onlyFull",true)||wantedFull||exit||landscape);
             report("YT | "+(wantedFull||exit?"fullscreen":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(filtro fullscreen)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
+            visionAllowed=allowed&&skip==null&&!disabledSkip&&prefs.getBoolean("vision",false);
+            visionWindow=root.getWindowId();
             if(skip==null)forceTap=false;
+            if(visionAllowed&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=1100)&&(lastSkip<0||now-lastSkip>1100)){
+                lastVision=now;
+                if(vision==null)vision=new VisionEngine(this);
+                vision.capture(visionWindow,ad);
+            }else if(!visionAllowed&&vision!=null)vision.reset();
             if(allowed&&skip!=null&&!gestureRunning&&(lastSkip<0||now-lastSkip>1100)){
                 lastSkip=now;
                 boolean clicked=!forceTap&&actionClick(skip);
@@ -179,6 +193,17 @@ public class SkipService extends AccessibilityService {
         }
         schedule(450);
     }
+    boolean visionStillAllowed(int window){
+        if(!visionAllowed||visionWindow!=window||prefs==null||!prefs.getBoolean("vision",false)||!prefs.getBoolean("skip",true)||gestureRunning)return false;
+        AccessibilityNodeInfo r=getRootInActiveWindow();if(r==null)return false;
+        try{return YT.contentEquals(r.getPackageName()==null?"":r.getPackageName())&&r.getWindowId()==window;}
+        finally{r.recycle();}
+    }
+    boolean visionTap(int window,Rect bounds){
+        if(!visionStillAllowed(window))return false;
+        long now=SystemClock.elapsedRealtime();if(lastSkip>=0&&now-lastSkip<1500)return false;
+        lastSkip=now;return tapRect(new Rect(bounds));
+    }
     @Override public void onInterrupt(){h.removeCallbacks(scanTask);scheduled=false;reset();}
-    @Override public void onDestroy(){h.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public void onDestroy(){visionAllowed=false;if(vision!=null)vision.close();h.removeCallbacksAndMessages(null);super.onDestroy();}
 }

@@ -23,3 +23,6 @@ Riconoscimento aggiuntivo dei controlli Salta, ricerca periodica solo quando You
 
 ## 0.2.2
 Riconosce indicatori pubblicitari composti (es. Sponsorizzato · 2 di 2, Visita inserzionista) e varianti del pulsante Salta con simboli o descrizioni di accessibilità. La diagnostica distingue pulsanti disabilitati da quelli non esposti. Nessun tocco a coordinate fisse. Verifica su tablet necessaria.
+
+## 0.3.0 AI Vision
+Fallback OCR locale ML Kit (modello latino incluso), opzionale e disattivato inizialmente. Richiede Android 11+, screenshot della finestra da Android 14; su Android 11–13 ritaglia la finestra attiva di YouTube. Verifica contesto annuncio, un solo candidato Salta e posizione coerente in due immagini consecutive prima di inviare un tocco; non tenta di aggirare schermate protette. Nessuna immagine o testo OCR salvati dall'app; diagnostica limitata agli stati. Confermare funzionamento sul dispositivo. OTA invariato.

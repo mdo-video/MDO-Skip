@@ -39,7 +39,20 @@ public class MainActivity extends Activity {
         addSwitch(l,"Mantieni tutto schermo", "fullscreen");
         addSwitch(l,"Salta solo a tutto schermo", "onlyFull");
         l.addView(text("Per verificare il salto anche se YouTube non espone il controllo tutto schermo, disattiva temporaneamente questa opzione.", 13, 0xffb7c8c8));
-        TextView note = text("Il servizio legge soltanto i controlli dell'app YouTube. Non registra lo schermo, usa Internet solo per gli aggiornamenti GitHub e non salta gli annunci privi del pulsante Salta. Il ripristino del tutto schermo è sperimentale.", 14, 0xffb7c8c8);
+        Switch vision=new Switch(this); vision.setText("AI Vision • riconoscimento visivo"); vision.setTextSize(17); vision.setTextColor(0xffe6f4f1); vision.setPadding(0,dp(14),0,dp(14));
+        boolean supported=android.os.Build.VERSION.SDK_INT>=30;
+        vision.setEnabled(supported); vision.setChecked(supported&&prefs.getBoolean("vision",false));
+        vision.setOnCheckedChangeListener((button,checked)->{
+            if(!checked){prefs.edit().putBoolean("vision",false).apply();return;}
+            new android.app.AlertDialog.Builder(this).setTitle("Attiva AI Vision?")
+                .setMessage("Quando YouTube è in primo piano e il pulsante Salta non è accessibile, MDO Skip può acquisire schermate e riconoscere il testo in memoria con ML Kit. Le immagini non sono conservate né inviate dall'app. Interviene soltanto quando riconosce un annuncio e il relativo pulsante. Puoi disattivare questa funzione in qualsiasi momento.")
+                .setPositiveButton("Attiva",(d,w)->prefs.edit().putBoolean("vision",true).apply())
+                .setNegativeButton("Annulla",(d,w)->vision.setChecked(false))
+                .setOnCancelListener(d->vision.setChecked(false)).show();
+        });
+        l.addView(vision);
+        l.addView(text(supported?"Modello OCR locale, senza chiave API.":"AI Vision richiede Android 11 o superiore.",13,0xffb7c8c8));
+        TextView note = text("Il servizio legge i controlli di YouTube. AI Vision, se attivata, analizza schermate temporanee senza conservarle. Gli aggiornamenti usano GitHub. Non salta gli annunci privi del pulsante Salta. Il ripristino del tutto schermo è sperimentale.", 14, 0xffb7c8c8);
         note.setPadding(0,dp(24),0,dp(24)); l.addView(note);
         Button youtube = new Button(this); youtube.setText("Apri YouTube"); youtube.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/")); i.setPackage("com.google.android.youtube");
