@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
         addSwitch(l,"Salta annunci disponibili", "skip");
         addSwitch(l,"Mantieni tutto schermo", "fullscreen");
         addSwitch(l,"Salta solo a tutto schermo", "onlyFull");
+        l.addView(text("Per verificare il salto anche se YouTube non espone il controllo tutto schermo, disattiva temporaneamente questa opzione.", 13, 0xffb7c8c8));
         TextView note = text("Il servizio legge soltanto i controlli dell'app YouTube. Non registra lo schermo, usa Internet solo per gli aggiornamenti GitHub e non salta gli annunci privi del pulsante Salta. Il ripristino del tutto schermo è sperimentale.", 14, 0xffb7c8c8);
         note.setPadding(0,dp(24),0,dp(24)); l.addView(note);
         Button youtube = new Button(this); youtube.setText("Apri YouTube"); youtube.setOnClickListener(v -> {

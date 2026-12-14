@@ -1,4 +1,4 @@
-# MDO Skip 0.2.0 — prototipo Android
+# MDO Skip 0.2.1 — prototipo Android
 
 Progetto Java nativo, Android 8+, senza dipendenze runtime; Internet utilizzato soltanto per aggiornamenti GitHub. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Per impostazione predefinita Salta funziona solo dopo il riconoscimento del tutto schermo; disattivare il relativo interruttore per consentirlo anche in verticale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
 
@@ -17,3 +17,6 @@ Aprire il progetto con Android Studio (JDK 17, SDK 35, Gradle 8.9) oppure carica
 - Configurare il secret MDO_SKIP_SIGNING con un JSON contenente keystore (PKCS12 in base64), password e alias fisso mdo-skip. Conservare una copia privata della chiave. Non pubblicarla né cambiarla tra versioni. Eseguire il workflow dopo aver aggiunto il secret. La build debug precedente può richiedere una disinstallazione iniziale prima di installare la release firmata.
 - Incrementare versionCode e versionName per ogni nuova release. Non sovrascrivere una release pubblicata.
 - Registro attività: 80 eventi locali, copiabili o cancellabili; nessun titolo o testo del video viene salvato. Un comando accettato non garantisce che YouTube abbia effettivamente cambiato stato.
+
+## 0.2.1
+Riconoscimento aggiuntivo dei controlli Salta, ricerca periodica solo quando YouTube è attivo, tocco sul rettangolo del pulsante identificato se il click non funziona, rilevamento orientamento orizzontale per il filtro fullscreen. Il servizio richiede anche la capacità di eseguire gesti. Nessun tocco a coordinate fisse. I risultati su dispositivo restano da verificare.
