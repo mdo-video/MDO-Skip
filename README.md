@@ -1,9 +1,9 @@
-# MDO Skip 0.1.0 — prototipo Android
+# MDO Skip 0.2.0 — prototipo Android
 
-Progetto Java nativo, Android 8+, senza dipendenze runtime né permesso Internet. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Per impostazione predefinita Salta funziona solo dopo il riconoscimento del tutto schermo; disattivare il relativo interruttore per consentirlo anche in verticale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
+Progetto Java nativo, Android 8+, senza dipendenze runtime; Internet utilizzato soltanto per aggiornamenti GitHub. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Per impostazione predefinita Salta funziona solo dopo il riconoscimento del tutto schermo; disattivare il relativo interruttore per consentirlo anche in verticale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
 
 ## Compilazione
-Aprire il progetto con Android Studio (JDK 17, SDK 35, Gradle 8.9) oppure caricare l'intero contenuto, inclusa .github, in un repository GitHub. Il workflow produce un APK debug scaricabile dalla sezione Actions > Artifacts. Non è stato compilato né testato su un dispositivo in questo ambiente.
+Aprire il progetto con Android Studio (JDK 17, SDK 35, Gradle 8.9) oppure caricare l'intero contenuto, inclusa .github, in un repository GitHub. Il workflow produce un APK scaricabile da Actions > Artifacts. Con il secret MDO_SKIP_SIGNING produce una release firmata e pubblica APK e manifest OTA. Senza secret produce solo una build debug di prova.
 
 ## Prova
 1. Installare l'APK debug; aprire MDO Skip; leggere la descrizione e abilitare volontariamente il servizio da Accessibilità. Su Android recenti un APK installato da file potrebbe richiedere l'autorizzazione manuale alle impostazioni con limitazioni.
@@ -11,3 +11,9 @@ Aprire il progetto con Android Studio (JDK 17, SDK 35, Gradle 8.9) oppure carica
 3. Verificare che un annuncio non saltabile non provochi clic; uno saltabile deve ricevere un solo tentativo quando disponibile.
 4. Se l'annuncio interrompe il tutto schermo, verificare che venga ripristinato se il controllo è esposto. Uscire volontariamente da tutto schermo e da YouTube: non deve interferire.
 5. Ripetere in italiano e inglese, in verticale e in orizzontale. In caso di problemi: `adb logcat -s MDOSkip` mostra solo le azioni accettate, non il testo del video.
+
+## OTA e diagnostica
+- L'app controlla le release GitHub all'apertura e tramite il pulsante Controlla aggiornamenti OTA. Scarica solo da GitHub, verifica SHA-256, package, versionCode e certificato di firma. Android richiede autorizzazione alla sorgente e conferma dell'installazione.
+- Configurare il secret MDO_SKIP_SIGNING con un JSON contenente keystore (PKCS12 in base64), password e alias fisso mdo-skip. Conservare una copia privata della chiave. Non pubblicarla né cambiarla tra versioni. Eseguire il workflow dopo aver aggiunto il secret. La build debug precedente può richiedere una disinstallazione iniziale prima di installare la release firmata.
+- Incrementare versionCode e versionName per ogni nuova release. Non sovrascrivere una release pubblicata.
+- Registro attività: 80 eventi locali, copiabili o cancellabili; nessun titolo o testo del video viene salvato. Un comando accettato non garantisce che YouTube abbia effettivamente cambiato stato.

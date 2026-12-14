@@ -15,6 +15,7 @@ import android.graphics.Color;
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private TextView status;
+    private Updater updater;
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     private TextView text(String value, int size, int color) {
         TextView t = new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(color); return t;
@@ -37,13 +38,29 @@ public class MainActivity extends Activity {
         addSwitch(l,"Salta annunci disponibili", "skip");
         addSwitch(l,"Mantieni tutto schermo", "fullscreen");
         addSwitch(l,"Salta solo a tutto schermo", "onlyFull");
-        TextView note = text("Il servizio legge soltanto i controlli dell'app YouTube. Non registra lo schermo, non usa Internet e non salta gli annunci privi del pulsante Salta. Il ripristino del tutto schermo è sperimentale.", 14, 0xffb7c8c8);
+        TextView note = text("Il servizio legge soltanto i controlli dell'app YouTube. Non registra lo schermo, usa Internet solo per gli aggiornamenti GitHub e non salta gli annunci privi del pulsante Salta. Il ripristino del tutto schermo è sperimentale.", 14, 0xffb7c8c8);
         note.setPadding(0,dp(24),0,dp(24)); l.addView(note);
         Button youtube = new Button(this); youtube.setText("Apri YouTube"); youtube.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/")); i.setPackage("com.google.android.youtube");
             try { startActivity(i); } catch (android.content.ActivityNotFoundException e) { Toast.makeText(this,"YouTube non disponibile",Toast.LENGTH_SHORT).show(); }
         }); l.addView(youtube);
-        l.addView(text("Versione sperimentale 0.1.0",12,0xff9aaab0));
+        l.addView(text("Diagnostica e aggiornamenti", 20, 0xffe6f4f1));
+        Button logs=new Button(this); logs.setText("Registro attività"); logs.setOnClickListener(v->showLogs()); l.addView(logs);
+        updater=new Updater(this);
+        Button updates=new Button(this); updates.setText("Controlla aggiornamenti OTA"); updates.setOnClickListener(v->updater.check(true)); l.addView(updates);
+        l.addView(text("Versione "+updater.versionName(),12,0xff9aaab0));
+        l.post(()->{if(!isFinishing()&&!isDestroyed())updater.check(false);});
+    }
+    private void showLogs(){
+        String entries=Diagnostics.read(this);
+        new android.app.AlertDialog.Builder(this).setTitle("Registro attività")
+          .setMessage(entries.isEmpty()?"Nessun evento registrato. Apri YouTube e riprova.":entries)
+          .setPositiveButton("Chiudi",null)
+          .setNeutralButton("Copia",(d,w)->{
+              android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+              clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MDO Skip",entries));
+          })
+          .setNegativeButton("Svuota",(d,w)->Diagnostics.clear(this)).show();
     }
     private void addSwitch(LinearLayout l,String label,String key) {
         Switch s = new Switch(this); s.setText(label); s.setTextSize(17); s.setTextColor(0xffe6f4f1); s.setPadding(0,dp(14),0,dp(14));
@@ -55,6 +72,7 @@ public class MainActivity extends Activity {
         ComponentName target = new ComponentName(this,SkipService.class); boolean active=false;
         if(enabled != null) { TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':'); splitter.setString(enabled);
             while(splitter.hasNext()) { if(target.equals(ComponentName.unflattenFromString(splitter.next()))) {active=true; break;} } }
+        if(updater!=null)updater.onResume();
         status.setText(active ? "● Servizio abilitato" : "○ Servizio disattivato");
     }
 }

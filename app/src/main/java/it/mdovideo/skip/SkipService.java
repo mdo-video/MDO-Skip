@@ -28,8 +28,9 @@ public class SkipService extends AccessibilityService {
     private final Runnable scanTask=()->{scheduled=false;scan();};
     private SharedPreferences prefs;
     private boolean wantedFull=false, restorePending=false;
+    private String previousState="";
     private long fullSeenAt=-1, lastAd=-1, lastSkip=-1, lastRestore=-1, manualExitAt=-1, lastEvent=-1;
-    @Override protected void onServiceConnected(){ prefs=getSharedPreferences("settings",MODE_PRIVATE); }
+    @Override protected void onServiceConnected(){ prefs=getSharedPreferences("settings",MODE_PRIVATE); Diagnostics.add(this,"Servizio connesso"); }
     @Override public void onAccessibilityEvent(AccessibilityEvent e){
         if(e==null || !YT.contentEquals(e.getPackageName()==null?"":e.getPackageName())) return;
         long now=SystemClock.elapsedRealtime();
@@ -38,8 +39,8 @@ public class SkipService extends AccessibilityService {
         if(e.getEventType()==AccessibilityEvent.TYPE_VIEW_CLICKED){
             AccessibilityNodeInfo source=e.getSource();
             if(source!=null){try{
-                if(hasLabel(source,EXIT)){resetSession(); manualExitAt=now;}
-                else if(hasLabel(source,ENTER) && (lastRestore<0 || now-lastRestore>1200)){wantedFull=true; fullSeenAt=now; manualExitAt=-1;}
+                if(hasLabel(source,EXIT)){resetSession(); manualExitAt=now; Diagnostics.add(this,"Uscita manuale da tutto schermo");}
+                else if(hasLabel(source,ENTER) && (lastRestore<0 || now-lastRestore>1200)){wantedFull=true; fullSeenAt=now; manualExitAt=-1; Diagnostics.add(this,"Richiesta tutto schermo rilevata");}
             }finally{source.recycle();}}
         }
         if(!scheduled){scheduled=true;h.postDelayed(scanTask,100);}
@@ -69,8 +70,8 @@ public class SkipService extends AccessibilityService {
         boolean skipEnabled=prefs.getBoolean("skip",true), fullEnabled=prefs.getBoolean("fullscreen",true);
         if(!skipEnabled&&!fullEnabled){resetSession();return;}
         AccessibilityNodeInfo root=getRootInActiveWindow();
-        if(root==null)return;
-        if(!YT.contentEquals(root.getPackageName()==null?"":root.getPackageName())){root.recycle();resetSession();return;}
+        if(root==null){reportState("Interfaccia non disponibile");return;}
+        if(!YT.contentEquals(root.getPackageName()==null?"":root.getPackageName())){root.recycle();resetSession();reportState("YouTube non in primo piano");return;}
         long now=SystemClock.elapsedRealtime();
         ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>(); List<AccessibilityNodeInfo> visited=new ArrayList<>();q.add(root);
         AccessibilityNodeInfo skip=null,enter=null; boolean ad=false,exit=false;
@@ -91,14 +92,20 @@ public class SkipService extends AccessibilityService {
                 if(enter!=null&&!ad&&!restorePending){wantedFull=false;fullSeenAt=-1;}
                 if(restorePending && lastAd>=0 && now-lastAd>4000){restorePending=false;wantedFull=false;}
             }
-            if(skipEnabled&&(!prefs.getBoolean("onlyFull",true)||wantedFull||exit)&&skip!=null&&(lastSkip<0||now-lastSkip>850)&&click(skip)){
-                lastSkip=now;Log.i("MDOSkip","Skip action accepted");scheduleFollowup();return;
+            boolean allowed=skipEnabled&&(!prefs.getBoolean("onlyFull",true)||wantedFull||exit);
+            reportState("YouTube | "+(wantedFull||exit?"tutto schermo rilevato":"tutto schermo non rilevato")+" | "+(ad?"annuncio rilevato":"nessun annuncio")+" | "+(skip!=null?(allowed?"Salta disponibile":"Salta disponibile, ma non autorizzato"):"Salta non disponibile"));
+            if(allowed&&skip!=null&&(lastSkip<0||now-lastSkip>850)){
+                lastSkip=now;
+                boolean accepted=click(skip);
+                Diagnostics.add(this,accepted?"Comando Salta accettato":"Comando Salta rifiutato");
+                if(accepted){Log.i("MDOSkip","Skip action accepted");scheduleFollowup();return;}
             }
             if(fullEnabled&&wantedFull&&restorePending&&!exit&&enter!=null&&(manualExitAt<0||now-manualExitAt>2000)&&(lastRestore<0||now-lastRestore>2500)&&click(enter)){
-                lastRestore=now;restorePending=false;Log.i("MDOSkip","Fullscreen restore accepted");scheduleFollowup();
+                lastRestore=now;restorePending=false;Diagnostics.add(this,"Ripristino tutto schermo accettato");Log.i("MDOSkip","Fullscreen restore accepted");scheduleFollowup();
             }
         }finally{for(AccessibilityNodeInfo n:visited)n.recycle();while(!q.isEmpty())q.removeFirst().recycle();}
     }
+    private void reportState(String state){if(!state.equals(previousState)){previousState=state;Diagnostics.add(this,state);}}
     @Override public void onInterrupt(){h.removeCallbacks(scanTask);scheduled=false;resetSession();}
     @Override public void onDestroy(){h.removeCallbacksAndMessages(null);super.onDestroy();}
 }
