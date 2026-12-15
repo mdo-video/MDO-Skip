@@ -23,6 +23,9 @@ public class SkipService extends AccessibilityService {
     private static Set<String> set(String... s){return new HashSet<>(Arrays.asList(s));}
     private static final Set<String> ENTER=set("full screen","fullscreen","schermo intero","a tutto schermo","modalità a schermo intero","attiva modalità a schermo intero","enter full screen","enter fullscreen","passa a schermo intero","passa a tutto schermo","attiva schermo intero","entra in modalità a schermo intero");
     private static final Set<String> EXIT=set("exit full screen","exit fullscreen","esci da schermo intero","esci dalla modalità a schermo intero","esci dalla modalità a tutto schermo","esci da tutto schermo","chiudi schermo intero","disattiva modalità a schermo intero","esci dalla modalità schermo intero","esci dallo schermo intero","exit full-screen mode","exit fullscreen mode");
+    private static final Set<String> FULL_TOGGLE_IDS=set("fullscreen_button","full_screen_button","fullscreen_toggle","player_fullscreen_button","fullscreen_button_container","fullscreen_toggle_button");
+    private static final Set<String> PLAY_PAUSE_IDS=set("play_pause_button","player_play_pause_button","play_pause","pause_button","play_button");
+    private static final Set<String> PLAY_PAUSE=set("pausa","pause","riproduci","play","riprendi","resume","metti in pausa","riprendi riproduzione","pause video","play video","metti in pausa il video","riproduci video");
     private static final Set<String> SKIP=set("skip ad","skip ads","salta annuncio","salta annunci","salta la pubblicità","salta pubblicità","ignora annuncio","ignora annunci","salta l'annuncio","salta gli annunci");
     private static final Set<String> SHORT_SKIP=set("salta","skip","ignora");
     private static final Set<String> SKIP_IDS=set("skip_ad_button","ad_skip_button","skip_ad_text","skip_ad_button_text","ad_skip_button_text","skip_ad_container");
@@ -44,11 +47,16 @@ public class SkipService extends AccessibilityService {
     private boolean visionAllowed;
     private int visionWindow=-1;
     private long lastSkip=-1,lastRestore=-1,lastYouTube=-1;
+    private long observedAt=-1;
+    private boolean observedFull,observedNormal;
+    private String autoToggleId="";
+    private int autoToggleWindow=-1;
+    private boolean autoClickPending;
     private String previousState="";
     @Override protected void onServiceConnected(){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         adAudio=new AdAudio(this);
-        Diagnostics.add(this,"Servizio connesso (0.7.0)");
+        Diagnostics.add(this,"Servizio connesso (0.7.1)");
         notification=new SkipNotification(this,prefs);
         prefs.registerOnSharedPreferenceChangeListener(controlListener);
         applyControl();
@@ -72,21 +80,43 @@ public class SkipService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent e){
         if(!running()||e==null||!YT.contentEquals(e.getPackageName()==null?"":e.getPackageName()))return;
         if(e.getEventType()==AccessibilityEvent.TYPE_VIEW_CLICKED){
+            long now=SystemClock.elapsedRealtime();
             AccessibilityNodeInfo n=e.getSource();
-            if(n!=null){try{
-                long now=SystemClock.elapsedRealtime();
-                boolean eventEnter=ENTER.contains(label(e.getContentDescription())),eventExit=EXIT.contains(label(e.getContentDescription()));
-                for(CharSequence t:e.getText()){eventEnter|=ENTER.contains(label(t));eventExit|=EXIT.contains(label(t));}
-                boolean autoRestore=lastRestore>=0&&now-lastRestore<850;
-                if(!autoRestore){
-                    if(eventExit||(!eventEnter&&has(n,EXIT))){fullscreen.manualExit(now);restoreTap=false;Diagnostics.add(this,"Uscita manuale da tutto schermo");}
-                    else if(eventEnter||has(n,ENTER)){fullscreen.manualEnter();Diagnostics.add(this,"Richiesta tutto schermo");}
+            try{
+                boolean enter=ENTER.contains(label(e.getContentDescription())),exit=EXIT.contains(label(e.getContentDescription())),play=PLAY_PAUSE.contains(label(e.getContentDescription()));
+                for(CharSequence t:e.getText()){enter|=ENTER.contains(label(t));exit|=EXIT.contains(label(t));play|=PLAY_PAUSE.contains(label(t));}
+                String control=n==null?"":id(n);
+                boolean sourceEnter=n!=null&&has(n,ENTER),sourceExit=n!=null&&has(n,EXIT);
+                boolean toggle=enter||exit||sourceEnter||sourceExit||FULL_TOGGLE_IDS.contains(control);
+                boolean sameAuto=autoClickPending&&now-lastRestore<=900&&e.getWindowId()==autoToggleWindow
+                    &&(control.isEmpty()||autoToggleId.isEmpty()||control.equals(autoToggleId));
+                if(toggle){
+                    boolean recent=observedAt>=0&&SystemClock.uptimeMillis()-observedAt<=5000;
+                    boolean fromFull=recent&&observedFull&&!observedNormal;
+                    boolean fromNormal=recent&&observedNormal&&!observedFull;
+                    boolean auto=sameAuto&&(!fromFull||e.getEventTime()<=observedAt);
+                    autoClickPending=false;
+                    if(!auto){
+                        // Prefer the pre-click state: the node description may have already flipped.
+                        if(fromFull||(!fromNormal&&exit&&!enter)){
+                            fullscreen.manualExit(now);restoreTap=false;
+                            Diagnostics.add(this,"Input utente: schermo normale, ripristino annullato");
+                        }else if(fromNormal||enter&&!exit){
+                            fullscreen.manualEnter();
+                            Diagnostics.add(this,"Input utente: schermo intero");
+                        }else if(fullscreen.wanted()){
+                            fullscreen.manualExit(now);restoreTap=false;
+                            Diagnostics.add(this,"Input fullscreen ambiguo: precedenza all'utente");
+                        }
+                    }
+                }else if(play||PLAY_PAUSE_IDS.contains(control)||(n!=null&&has(n,PLAY_PAUSE))){
+                    fullscreen.playPause(now);
                 }
-            }finally{n.recycle();}}
+            }finally{if(n!=null)n.recycle();}
         }
         schedule(80);
     }
-    private void clearTransient(){restoreTap=false;forceTap=false;visionAllowed=false;visionWindow=-1;if(vision!=null)vision.reset();}
+    private void clearTransient(){restoreTap=false;forceTap=false;autoClickPending=false;observedAt=-1;observedFull=false;observedNormal=false;visionAllowed=false;visionWindow=-1;if(vision!=null)vision.reset();}
     private void reset(){fullscreen.reset();clearTransient();}
     private void suspendFullscreen(boolean enabled){
         if(enabled)fullscreen.suspend();else fullscreen.reset();
@@ -200,6 +230,7 @@ public class SkipService extends AccessibilityService {
             for(AccessibilityNodeInfo n:nodes){int score=score(n,ad);if(score>best){best=score;skip=n;}}
             boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
             fullscreen.observe(fullEnabled,exit,enter!=null,ad,now);
+            if(exit||enter!=null){observedAt=SystemClock.uptimeMillis();observedFull=exit;observedNormal=enter!=null;}
             if(exit||!fullscreen.wanted())restoreTap=false;
             if(adAudio!=null)adAudio.update(muteEnabled,true,playerAd,now);
             boolean allowed=skipEnabled;
@@ -224,6 +255,7 @@ public class SkipService extends AccessibilityService {
             }else if(fullEnabled&&fullscreen.shouldRestore()&&!exit&&enter!=null&&(!allowed||skip==null)&&!gestureRunning&&(lastSkip<0||now-lastSkip>=800)&&(lastRestore<0||now-lastRestore>=1800)){
                 if(!enter.refresh()||!has(enter,ENTER)||!enter.isVisibleToUser()||!enter.isEnabled()){schedule(250);return;}
                 lastRestore=now;
+                autoClickPending=true;autoToggleId=id(enter);autoToggleWindow=root.getWindowId();
                 fullscreen.attempt();
                 boolean accepted=!restoreTap&&actionClick(enter);
                 if(accepted){restoreTap=true;Diagnostics.add(this,"Ripristino fullscreen richiesto: attendo conferma");}

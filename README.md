@@ -1,4 +1,4 @@
-# MDO Skip 0.7.0 — Android
+# MDO Skip 0.7.1 — Android
 
 Progetto Java nativo, Android 8+, con ML Kit OCR locale opzionale; Internet utilizzato per aggiornamenti GitHub. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Salta funziona indipendentemente dal tutto schermo; il ripristino è separato e opzionale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
 
@@ -38,3 +38,6 @@ La preferenza fullscreen rimane in memoria mentre il servizio è attivo, anche s
 
 ## 0.7.0 — MDO Fluid e controlli rapidi
 Notifica ongoing a bassa priorità con tre comandi nella vista compatta: Pausa/Riprendi, Stop e OTA/Installa. Pausa sospende tutte le azioni, incluso OCR e mute; Stop arresta l'automazione, rimuove la notifica e conserva le preferenze per riavvio dall'app. L'accessibilità resta abilitata. OTA verifica il manifest in background; Installa apre direttamente il flusso di download verificato, con conferma del sistema Android. Android 13+ richiede il permesso notifiche; Android 14+ e alcune personalizzazioni OEM possono consentire di rimuovere le notifiche ongoing o ridurre lo spazio della vista compatta. UI nativa MDO Fluid adattata alle linee guida Rifornimento: card 20dp, bordo 1dp, accento verde acqua, tema di sistema chiaro/scuro. Verifica visiva fisica necessaria.
+
+## 0.7.1 — Priorità input utente
+Il click sul toggle fullscreen usa anche lo stato osservato prima del click, perché la descrizione del nodo può già essere cambiata. L'uscita manuale annulla il ripristino; il fullscreen automatico richiede un contesto recente di annuncio, play/pausa o ritorno in primo piano. Una riduzione non spiegata viene trattata come scelta dell'utente dopo una breve finestra di transizione. I gesti senza evento accessibile non sono distinguibili con certezza, specialmente se coincidono con una pubblicità. Nessuna intercettazione globale di tocchi o tasti.
