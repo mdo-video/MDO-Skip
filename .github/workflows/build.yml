@@ -31,6 +31,10 @@ jobs:
           mkdir -p /tmp/mdo-tests
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdAudioPolicy.java app/tests/AdAudioPolicyTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.AdAudioPolicyTest
+      - name: Test fullscreen policy
+        run: |
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/FullscreenPolicy.java app/tests/FullscreenPolicyTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.FullscreenPolicyTest
       - name: Prepare permanent signing key
         env:
           SIGNING_JSON: ${{ secrets.MDO_SKIP_SIGNING }}

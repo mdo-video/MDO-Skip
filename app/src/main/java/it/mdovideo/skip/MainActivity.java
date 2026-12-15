@@ -39,8 +39,7 @@ public class MainActivity extends Activity {
         addSwitch(l,"Mantieni tutto schermo", "fullscreen");
         addSwitch(l,"Silenzia pubblicità", "mute_ads",false);
         l.addView(text("Solo annunci del player riconosciuti. Agisce sul volume multimediale del dispositivo, anche su altri audio contemporanei; ripristina il volume alla fine dell’annuncio o all’uscita da YouTube. In caso di arresto forzato può essere necessario ripristinarlo manualmente.",13,0xffb7c8c8));
-        addSwitch(l,"Salta solo a tutto schermo", "onlyFull");
-        l.addView(text("Per verificare il salto anche se YouTube non espone il controllo tutto schermo, disattiva temporaneamente questa opzione.", 13, 0xffb7c8c8));
+        l.addView(text("Salta funziona anche in verticale. Mantieni tutto schermo ripristina la modalità precedente se una pubblicità la interrompe, senza forzare i video aperti in modalità normale.", 13, 0xffb7c8c8));
         Switch vision=new Switch(this); vision.setText("AI Vision • riconoscimento visivo"); vision.setTextSize(17); vision.setTextColor(0xffe6f4f1); vision.setPadding(0,dp(14),0,dp(14));
         boolean supported=android.os.Build.VERSION.SDK_INT>=30;
         vision.setEnabled(supported); vision.setChecked(supported&&prefs.getBoolean("vision",false));
