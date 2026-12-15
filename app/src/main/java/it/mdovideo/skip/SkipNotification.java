@@ -82,6 +82,7 @@ final class SkipNotification {
         String summary=busy?"Ricerca aggiornamenti…":available!=null?"Aggiornamento v"+available+" disponibile":!status.isEmpty()?status:paused?"In pausa · tocca Riprendi":"Attivo · automazione in background";
         Notification.Builder b=new Notification.Builder(context,CHANNEL)
             .setSmallIcon(R.drawable.ic_skip_notification)
+            .setColor(0xff087c6a)
             .setContentTitle("MDO Skip").setContentText(summary)
             .setContentIntent(activity("it.mdovideo.skip.OPEN",10))
             .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(true)
