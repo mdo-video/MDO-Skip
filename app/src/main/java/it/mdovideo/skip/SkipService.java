@@ -54,7 +54,11 @@ public class SkipService extends AccessibilityService {
     private boolean visionAllowed;
     private int visionWindow=-1;
     private long lastSkip=-1,lastRestore=-1,lastYouTube=-1;
-    private long observedAt=-1;
+    private long observedAt=-1,lastReveal=-1,lastAdEvidence=-1;
+    private Rect visionPlayer=null;
+    private Rect blockedSkip=null;
+    private static final Set<String> PLAYER_IDS=set("player_view","watch_player","player_container","video_player","player_root","player_overlays","player_overlay","player_controls","player_controls_overlay");
+    private static final Set<String> REVEAL_IDS=set("player_controls_overlay","player_overlay","player_overlays","player_controls");
     private boolean observedFull,observedNormal;
     private String autoToggleId="";
     private int autoToggleWindow=-1;
@@ -100,7 +104,7 @@ public class SkipService extends AccessibilityService {
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         adAudio=new AdAudio(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
-        Diagnostics.add(this,"Servizio connesso (0.7.6)");
+        Diagnostics.add(this,"Servizio connesso (0.8.0)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -142,25 +146,24 @@ public class SkipService extends AccessibilityService {
                 String control=n==null?"":id(n);
                 boolean sourceEnter=n!=null&&isEnter(n),sourceExit=n!=null&&isExit(n);
                 boolean toggle=enter||exit||sourceEnter||sourceExit||FULL_TOGGLE_IDS.contains(control);
-                boolean sameAuto=autoClickPending&&now-lastRestore<=900&&e.getWindowId()==autoToggleWindow
+                boolean sameAuto=autoClickPending&&now-lastRestore<=1200&&e.getWindowId()==autoToggleWindow
                     &&(control.isEmpty()||autoToggleId.isEmpty()||control.equals(autoToggleId));
                 if(toggle&&prefs.getBoolean("fullscreen",true)){
                     boolean recent=observedAt>=0&&SystemClock.uptimeMillis()-observedAt<=5000;
                     boolean fromFull=recent&&observedFull&&!observedNormal;
                     boolean fromNormal=recent&&observedNormal&&!observedFull;
-                    boolean auto=sameAuto&&(!fromFull||e.getEventTime()<=observedAt);
+                    boolean auto=sameAuto;
                     autoClickPending=false;
                     if(!auto){
-                        // Prefer the pre-click state: the node description may have already flipped.
-                        if(fromFull||(!fromNormal&&exit&&!enter)||(!recent&&fullscreen.wanted()&&sourceEnter&&!sourceExit&&!enter)){
+                        // Explicit user exits win; ambiguous UI transitions do not erase intent.
+                        if(FullscreenPolicy.manualExitEvent(fromFull,exit&&!fromNormal,enter,auto)){
                             fullscreen.manualExit(now);saveMode();restoreTap=false;
                             Diagnostics.add(this,"Input utente: schermo normale, ripristino annullato");
                         }else if(fromNormal||enter&&!exit){
                             fullscreen.manualEnter();saveMode();
                             Diagnostics.add(this,"Input utente: schermo intero");
                         }else if(fullscreen.wanted()){
-                            fullscreen.manualExit(now);saveMode();restoreTap=false;
-                            Diagnostics.add(this,"Input fullscreen ambiguo: precedenza all'utente");
+                            Diagnostics.add(this,"Input fullscreen ambiguo: modalità memorizzata invariata");
                         }
                     }
                 }else if(play||PLAY_PAUSE_IDS.contains(control)||(n!=null&&has(n,PLAY_PAUSE))){
@@ -170,7 +173,7 @@ public class SkipService extends AccessibilityService {
         }
         schedule(80);
     }
-    private void clearTransient(){restoreTap=false;forceTap=false;autoClickPending=false;observedAt=-1;observedFull=false;observedNormal=false;visionAllowed=false;visionWindow=-1;if(vision!=null)vision.reset();}
+    private void clearTransient(){restoreTap=false;forceTap=false;autoClickPending=false;observedAt=-1;observedFull=false;observedNormal=false;visionAllowed=false;visionWindow=-1;visionPlayer=null;blockedSkip=null;lastReveal=-1;lastAdEvidence=-1;if(vision!=null)vision.reset();}
     private void reset(){fullscreen.reset();clearTransient();}
     private void suspendFullscreen(boolean enabled){
         if(enabled)fullscreen.suspend();else fullscreen.reset();
@@ -250,6 +253,17 @@ public class SkipService extends AccessibilityService {
         if(!n.isVisibleToUser()||!n.isEnabled())return false;
         Rect b=new Rect();n.getBoundsInScreen(b);return tapRect(b);
     }
+    private Rect screenBounds(){
+        android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
+        ((android.view.WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+        return new Rect(0,0,dm.widthPixels,dm.heightPixels);
+    }
+    private static Rect bounds(AccessibilityNodeInfo n){Rect b=new Rect();n.getBoundsInScreen(b);return b;}
+    private static boolean smallPlayer(Rect p,Rect screen){
+        return p!=null&&!p.isEmpty()&&p.width()>=screen.width()*0.32&&p.height()>=screen.height()*0.10
+            &&p.height()<screen.height()*0.78;
+    }
+    private static boolean inside(Rect outer,Rect inner){return outer!=null&&!inner.isEmpty()&&outer.contains(inner);}
     private boolean tapRect(Rect b){
         if(!running()||!screenReady()||gestureRunning)return false;
         android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
@@ -285,7 +299,8 @@ public class SkipService extends AccessibilityService {
         }
         lastYouTube=now;
         ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();ArrayList<AccessibilityNodeInfo> nodes=new ArrayList<>();q.add(root);
-        AccessibilityNodeInfo skip=null,enter=null;
+        AccessibilityNodeInfo skip=null,enter=null,player=null,reveal=null,toggleNode=null;
+        Rect playerBounds=null,screen=screenBounds(),disabledBounds=null;
         boolean ad=false,playerAd=false,exit=false,shortSeen=false,disabledSkip=false;
         try{
             while(!q.isEmpty()&&nodes.size()<3000){
@@ -296,28 +311,50 @@ public class SkipService extends AccessibilityService {
                     if(skipId(ni)||fullSkipNode(n)||ni.equals("ad_countdown")||ni.equals("ad_duration_remaining")||ni.equals("ad_progress")||ni.equals("ad_progress_bar"))playerAd=true;
                     if(isExit(n))exit=true;
                     if(isEnter(n)&&n.isEnabled())enter=n;
+                    if(FULL_TOGGLE_IDS.contains(ni)&&n.isEnabled()&&!isExit(n))toggleNode=n;
+                    if(PLAYER_IDS.contains(ni)){
+                        Rect b=bounds(n);
+                        if(b.intersect(screen)&&b.width()>=screen.width()*0.32&&b.height()>=screen.height()*0.10
+                            &&(playerBounds==null||(long)b.width()*b.height()>(long)playerBounds.width()*playerBounds.height())){
+                            player=n;playerBounds=b;
+                        }
+                    }
+                    if(REVEAL_IDS.contains(ni)&&n.isEnabled()&&n.isClickable())reveal=n;
                     if(shortSkipNode(n))shortSeen=true;
-                    if((shortSkipNode(n)||fullSkipNode(n)||skipId(id(n)))&&!n.isEnabled())disabledSkip=true;
+                    if((shortSkipNode(n)||fullSkipNode(n)||skipId(id(n)))&&!n.isEnabled()){
+                        disabledSkip=true;Rect b=bounds(n);if(!b.isEmpty())disabledBounds=b;
+                    }
                 }
                 for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo c=n.getChild(i);if(c!=null)q.add(c);}
             }
+            boolean small=smallPlayer(playerBounds,screen);
+            if(ad||playerAd)lastAdEvidence=now;
+            boolean recentAd=lastAdEvidence>=0&&now-lastAdEvidence<=3500;
+            if(enter==null&&!exit&&small&&toggleNode!=null&&inside(playerBounds,bounds(toggleNode)))enter=toggleNode;
             int best=0;
-            for(AccessibilityNodeInfo n:nodes){int score=score(n,ad);if(score>best){best=score;skip=n;}}
+            for(AccessibilityNodeInfo n:nodes){
+                int score=score(n,ad||recentAd&&inside(playerBounds,bounds(n)));
+                if(score>best){best=score;skip=n;}
+            }
             boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
             fullscreen.observe(fullEnabled,exit,enter!=null,ad,now);
+            if(fullEnabled&&small&&fullscreen.wanted())fullscreen.adSeen(now);
             if(fullEnabled)saveMode();
             if(exit||enter!=null){observedAt=SystemClock.uptimeMillis();observedFull=exit;observedNormal=enter!=null;}
             if(exit||!fullscreen.wanted())restoreTap=false;
             if(adAudio!=null)adAudio.update(muteEnabled,true,playerAd,now);
             boolean allowed=skipEnabled;
             report("YT | "+(exit?"fullscreen":fullscreen.pending()?"ripristino fullscreen in attesa":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(disattivato)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
-            visionAllowed=allowed&&skip==null&&!disabledSkip&&prefs.getBoolean("vision",false);
+            Rect nextVisionPlayer=playerBounds==null?null:new Rect(playerBounds);
+            if(vision!=null&&(!java.util.Objects.equals(visionPlayer,nextVisionPlayer)||visionWindow!=root.getWindowId()))vision.reset();
+            visionPlayer=nextVisionPlayer;blockedSkip=disabledBounds;
+            visionAllowed=allowed&&skip==null&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
             if(skip==null)forceTap=false;
             if(visionAllowed&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=1100)&&(lastSkip<0||now-lastSkip>1100)){
                 lastVision=now;
                 if(vision==null)vision=new VisionEngine(this);
-                vision.capture(visionWindow,ad||playerAd);
+                vision.capture(visionWindow,ad||playerAd||recentAd,visionPlayer);
             }else if(!visionAllowed&&vision!=null)vision.reset();
             if(allowed&&skip!=null&&!gestureRunning&&(lastSkip<0||now-lastSkip>1100)){
                 lastSkip=now;
@@ -329,13 +366,21 @@ public class SkipService extends AccessibilityService {
                     Diagnostics.add(this,sent?"Tocco sul pulsante Salta inviato":"Salta: azione non riuscita");
                 }
             }else if(fullEnabled&&fullscreen.shouldRestore()&&!exit&&enter!=null&&(!allowed||skip==null)&&!gestureRunning&&(lastSkip<0||now-lastSkip>=800)&&(lastRestore<0||now-lastRestore>=1800)){
-                if(!enter.refresh()||!isEnter(enter)||!enter.isVisibleToUser()||!enter.isEnabled()){schedule(250);return;}
+                if(!enter.refresh()||!(isEnter(enter)||(small&&FULL_TOGGLE_IDS.contains(id(enter))&&!isExit(enter)&&inside(playerBounds,bounds(enter))))||!enter.isVisibleToUser()||!enter.isEnabled()){schedule(250);return;}
                 lastRestore=now;
                 autoClickPending=true;autoToggleId=id(enter);autoToggleWindow=root.getWindowId();
                 fullscreen.attempt();
                 boolean accepted=!restoreTap&&actionClick(enter);
                 if(accepted){restoreTap=true;Diagnostics.add(this,"Ripristino fullscreen richiesto: attendo conferma");}
                 else{restoreTap=false;Diagnostics.add(this,tap(enter)?"Tocco fullscreen inviato: attendo conferma":"Ripristino fullscreen non riuscito: riprovo");}
+            }else if(fullEnabled&&fullscreen.shouldReveal(small,ad||recentAd,now)&&enter==null&&!exit&&skip==null
+                    &&!gestureRunning&&reveal!=null&&inside(playerBounds,bounds(reveal))&&(lastReveal<0||now-lastReveal>=2500)){
+                lastReveal=now;
+                // Only a known clickable player-controls overlay: never tap the ad creative or arbitrary screen coordinates.
+                if(reveal.refresh()&&reveal.isVisibleToUser()&&reveal.isEnabled()&&REVEAL_IDS.contains(id(reveal))&&reveal.isClickable()
+                        &&inside(playerBounds,bounds(reveal))&&reveal.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                    Diagnostics.add(this,"Fullscreen Guardian: richiesta mostra controlli");schedule(200);
+                }else Diagnostics.add(this,"Fullscreen Guardian: controlli nascosti, attendo interfaccia sicura");
             }
         }finally{
             for(AccessibilityNodeInfo n:nodes)n.recycle();
@@ -351,6 +396,8 @@ public class SkipService extends AccessibilityService {
     }
     boolean visionTap(int window,Rect bounds){
         if(!visionStillAllowed(window))return false;
+        if(blockedSkip!=null&&Rect.intersects(blockedSkip,bounds))return false;
+        if(visionPlayer!=null&&!inside(visionPlayer,bounds))return false;
         long now=SystemClock.elapsedRealtime();if(lastSkip>=0&&now-lastSkip<1500)return false;
         lastSkip=now;boolean sent=tapRect(new Rect(bounds));
         if(sent&&prefs.getBoolean("fullscreen",true))fullscreen.adSeen(now);

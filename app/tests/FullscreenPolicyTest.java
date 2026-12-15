@@ -22,6 +22,17 @@ public final class FullscreenPolicyTest {
         p.load("full");p.observe(true,false,true,false,5000000);check(p.shouldRestore(),"service restart restores saved full");
         p.observe(true,true,false,false,5001000);check(!p.shouldRestore()&&p.wanted(),"full confirmed");
         p.observe(false,false,true,false,5002000);check(!p.wanted(),"disable clears choice");
+        p.load("full");
+        p.observe(true,false,false,true,6000000);p.adSeen(6000000);
+        check(p.pending()&&!p.shouldRestore(),"hidden controls retain restore request");
+        check(!p.shouldReveal(true,true,6000000),"never reveal on ad creative");
+        check(p.shouldReveal(true,false,6004000),"reveal known small player after ad");
+        check(!p.shouldReveal(false,false,6004000),"no player geometry, no reveal");
+        p.observe(true,false,true,false,6005000);check(p.shouldRestore(),"controls reappear, restore");
+        check(!FullscreenPolicy.manualExitEvent(true,true,false,true),"own click never overwrites preference");
+        check(!FullscreenPolicy.manualExitEvent(false,false,false,false),"ambiguous transition preserves preference");
+        check(FullscreenPolicy.manualExitEvent(true,false,true,false),"manual exit from known full");
+        p.manualExit(6006000);check(!p.shouldReveal(true,false,6007000),"manual small stays small");
         System.out.println("FullscreenPolicyTest OK");
     }
 }

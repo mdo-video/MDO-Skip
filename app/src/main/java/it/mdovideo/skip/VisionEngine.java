@@ -35,7 +35,7 @@ final class VisionEngine {
         }
         return null;
     }
-    void capture(int id,boolean adHint){
+    void capture(int id,boolean adHint,Rect playerHint){
         if(Build.VERSION.SDK_INT<30||busy||closed||!service.visionStillAllowed(id))return;
         Rect bounds=windowBounds(id);
         if(bounds==null||bounds.isEmpty()){report("Finestra YouTube non disponibile");return;}
@@ -69,10 +69,21 @@ final class VisionEngine {
                         else{copy=Bitmap.createBitmap(software,crop.left,crop.top,crop.width(),crop.height());if(copy!=software)software.recycle();}
                     }
                     if(copy==null){busy=false;return;}
+                    Rect area=new Rect(bounds);
+                    if(playerHint!=null){
+                        Rect crop=new Rect(playerHint);
+                        if(crop.intersect(bounds)&&crop.width()>0&&crop.height()>0)area=crop;
+                    }
+                    Rect relative=new Rect(area);relative.offset(-bounds.left,-bounds.top);
+                    if(relative.left!=0||relative.top!=0||relative.width()!=copy.getWidth()||relative.height()!=copy.getHeight()){
+                        Bitmap cropped=Bitmap.createBitmap(copy,relative.left,relative.top,relative.width(),relative.height());
+                        if(cropped!=copy){copy.recycle();copy=cropped;}
+                    }
+                    final Rect origin=new Rect(area);
                     Bitmap image=copy;
                     recognizer.process(InputImage.fromBitmap(image,0))
                       .addOnSuccessListener(service.getMainExecutor(),text->{
-                          if(!closed&&epoch==generation&&service.visionStillAllowed(id))analyze(text,id,bounds,image.getWidth(),image.getHeight(),adHint);
+                          if(!closed&&epoch==generation&&service.visionStillAllowed(id))analyze(text,id,origin,bounds,image.getWidth(),image.getHeight(),adHint);
                       })
                       .addOnFailureListener(service.getMainExecutor(),e->{if(!closed&&epoch==generation)report("Errore riconoscimento locale");})
                       .addOnCompleteListener(service.getMainExecutor(),task->{image.recycle();busy=false;});
@@ -86,7 +97,7 @@ final class VisionEngine {
             else service.takeScreenshot(Display.DEFAULT_DISPLAY,service.getMainExecutor(),callback);
         }catch(RuntimeException e){busy=false;report("Permesso schermata non disponibile");}
     }
-    private void analyze(Text result,int id,Rect origin,int width,int height,boolean adHint){
+    private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint){
         Rect button=null;int candidates=0;boolean ad=false;
         for(Text.TextBlock block:result.getTextBlocks()){
             for(Text.Line line:block.getLines()){
@@ -95,7 +106,7 @@ final class VisionEngine {
                 if(box==null||box.isEmpty())continue;
                 boolean exact=SkipService.shortSkip(t)||SkipService.fullSkip(t);
                 if(!exact)continue;
-                if(box.width()>width*0.45||box.height()>height*0.15||box.centerX()<width*0.22||box.centerY()<height*0.035)continue;
+                if(box.width()>width*0.60||box.height()>height*0.24||box.centerY()<height*0.025)continue;
                 button=new Rect(box);candidates++;
             }
         }
@@ -106,7 +117,7 @@ final class VisionEngine {
             previous=new Rect(button);previousWindow=id;previousAt=now;report("Salta rilevato: verifica seconda immagine");return;
         }
         Rect current=windowBounds(id);
-        if(current==null||!current.equals(origin)||!service.visionStillAllowed(id)){reset();return;}
+        if(current==null||!current.equals(window)||!service.visionStillAllowed(id)){reset();return;}
         if(service.visionTap(id,button)){report("Tocco Salta inviato tramite OCR");previous=null;}
         else{previous=null;report("Tocco OCR non autorizzato");}
     }

@@ -18,7 +18,9 @@ final class FullscreenPolicy {
     void manualEnter(){reset();mode="full";}
     void suspend(){away=true;normalVisible=false;hiddenSince=-1;attempts=0;retryAt=-1;}
     void attempt(){if(shouldRestore())attempts++;}
-    void adSeen(long now){}
+    void adSeen(long now){if(wanted())pending=true;}
+    boolean shouldReveal(boolean smallPlayer,boolean ad,long now){return wanted()&&!away&&smallPlayer&&!normalVisible&&!ad;}
+    static boolean manualExitEvent(boolean fromFull,boolean exitLabel,boolean enterLabel,boolean automatic){return !automatic&&(fromFull||exitLabel&&!enterLabel);}
     void playPause(long now){}
     void observe(boolean enabled,boolean full,boolean normal,boolean ad,long now){
         if(!enabled){reset();return;}
