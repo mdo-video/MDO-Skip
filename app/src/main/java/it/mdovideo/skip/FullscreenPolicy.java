@@ -3,7 +3,7 @@ package it.mdovideo.skip;
 /** Desired mode is independent of observed mode and never expires. */
 final class FullscreenPolicy {
     private static final int MAX_ATTEMPTS=4;
-    private static final long RETRY_COOLDOWN=15000;
+    private static final long RETRY_COOLDOWN=4000;
     private String mode="unknown";
     private boolean pending,away,normalVisible,normalConfirmed;
     private int attempts;

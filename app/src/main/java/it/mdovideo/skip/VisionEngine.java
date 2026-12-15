@@ -113,7 +113,7 @@ final class VisionEngine {
         if(!(ad||adHint)||candidates!=1||button==null){previous=null;report(candidates>1?"Più pulsanti possibili: nessun tocco":!(ad||adHint)?"Nessun contesto pubblicitario":"Salta non riconosciuto visivamente");return;}
         button.offset(origin.left,origin.top);
         long now=SystemClock.elapsedRealtime();
-        if(previous==null||previousWindow!=id||now-previousAt>3000||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
+        if(previous==null||previousWindow!=id||now-previousAt>3500||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
             previous=new Rect(button);previousWindow=id;previousAt=now;report("Salta rilevato: verifica seconda immagine");return;
         }
         Rect current=windowBounds(id);

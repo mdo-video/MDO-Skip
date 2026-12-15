@@ -52,6 +52,15 @@ public final class FullscreenPolicyTest {
         check(FullscreenPolicy.userToggle(0,false,false,false,false,true,false,true)==-1,"source already shows enter after exit");
         p.load("full");p.manualExit(11000000);p.adSeen(11000100);p.observe(true,false,true,true,11000200);
         check(!p.shouldRestore(),"manual exit during ad cannot rearm");
+        p.load("full");
+        p.observe(true,false,false,true,12000000);p.adSeen(12000000);
+        check(!p.shouldReveal(true,true,12000001),"never tap ad creative while waiting for skip");
+        p.observe(true,false,false,false,12000002);
+        check(p.shouldReveal(true,false,12000002),"reveal controls immediately after ad without play pause");
+        p.observe(true,false,true,false,12000200);check(p.shouldRestore(),"restore as soon as enter control appears");
+        p.observe(true,true,false,false,12000400);check(!p.pending()&&p.wanted(),"confirm fullscreen after ad");
+        p.manualExit(12000500);p.observe(true,false,false,false,12000600);
+        check(!p.shouldReveal(true,false,12000600),"manual small blocks all fullscreen recovery");
         System.out.println("FullscreenPolicyTest OK");
     }
 }

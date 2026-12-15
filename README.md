@@ -62,3 +62,6 @@ Snapshot del controllo fullscreen prima del click, confronto con eventi ritardat
 
 ## 0.8.3
 Dopo due tentativi nativi senza scomparsa del pulsante, lascia una finestra di 3,6 secondi all'OCR opzionale per confermare due immagini; il click nativo non impedisce più il fallback. Un ID generico skip_button non basta da solo a identificare un annuncio.
+
+## 0.8.4 — Salta e recupero fullscreen senza pausa
+Scansione prioritaria degli eventi, polling rapido durante annunci/ripristino, preferenza per geometria superficie video effettiva, pulsanti Salta compatti e riconoscibili, fallback OCR opzionale anche durante riduzione. Dopo la scomparsa dell'annuncio, mostra i controlli anche mentre il video è in riproduzione; non invia Play/Pausa per recuperare fullscreen e non tocca la creatività pubblicitaria. Retry ripristino più rapidi, test di transizione ad → controlli → fullscreen e scelta normale manuale. Test su dispositivo ancora necessario; disponibilità eventi e nodi dipende da YouTube.
