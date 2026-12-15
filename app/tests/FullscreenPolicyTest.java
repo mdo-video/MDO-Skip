@@ -33,6 +33,18 @@ public final class FullscreenPolicyTest {
         check(!FullscreenPolicy.manualExitEvent(false,false,false,false),"ambiguous transition preserves preference");
         check(FullscreenPolicy.manualExitEvent(true,false,true,false),"manual exit from known full");
         p.manualExit(6006000);check(!p.shouldReveal(true,false,6007000),"manual small stays small");
+        p.load("full");
+        p.screenOff(true,true);check(p.wanted()&&p.pending()&&p.resumePending(),"screen off saves full and playing");
+        p.suspend();p.observe(true,false,false,false,9000000);check(p.pending()&&p.resumePending(),"late return retains state");
+        p.observe(true,false,true,false,10000000);check(p.shouldRestore()&&!p.shouldResume(false,true,false),"restore before resume");
+        p.observe(true,true,false,false,10001000);check(p.shouldResume(true,true,false),"resume only confirmed full and paused");
+        check(!p.shouldResume(true,true,true),"never auto resume ad");
+        p.playPause(10002000);check(!p.resumePending(),"manual playback action cancels auto resume");
+        p.screenOff(false,true);check(!p.resumePending(),"manual pause preserved at lock");
+        p.screenOff(true,false);check(!p.resumePending(),"resume preference disabled");
+        p.screenOff(true,true);p.manualExit(10003000);check(!p.resumePending()&&!p.wanted(),"manual exit cancels resume and full");
+        check(FullscreenPolicy.fullGeometry(2560,1440,2560,1600),"Pad 5 letterboxed fullscreen");
+        check(!FullscreenPolicy.fullGeometry(1500,850,2560,1600),"Pad 5 small player");
         System.out.println("FullscreenPolicyTest OK");
     }
 }

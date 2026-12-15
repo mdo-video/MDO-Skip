@@ -8,20 +8,34 @@ final class FullscreenPolicy {
     private boolean pending,away,normalVisible,normalConfirmed;
     private int attempts;
     private long retryAt=-1,hiddenSince=-1;
+    private boolean resumePending;
+    private int resumeAttempts;
+    void screenOff(boolean wasPlaying,boolean autoResume){
+        resumePending=wanted()&&wasPlaying&&autoResume;resumeAttempts=0;
+        suspend();
+    }
+    boolean resumePending(){return wanted()&&resumePending;}
+    boolean shouldResume(boolean full,boolean paused,boolean ad){return resumePending()&&!away&&full&&paused&&!ad&&resumeAttempts<2;}
+    void resumeAttempt(){if(++resumeAttempts>=2)resumePending=false;}
+    void playbackConfirmed(){resumePending=false;resumeAttempts=0;}
+    void cancelResume(){resumePending=false;resumeAttempts=0;}
+    static boolean fullGeometry(int w,int h,int sw,int sh){
+        return sw>0&&sh>0&&w>=sw*0.88&&h>=sh*0.78;
+    }
     boolean wanted(){return "full".equals(mode);}
     String mode(){return mode;}
     boolean pending(){return pending;}
     boolean shouldRestore(){return wanted()&&pending&&!away&&normalVisible&&attempts<MAX_ATTEMPTS;}
     void load(String saved){reset();if("full".equals(saved)||"normal".equals(saved))mode=saved;}
-    void reset(){mode="unknown";pending=false;away=false;normalVisible=false;normalConfirmed=false;attempts=0;retryAt=-1;hiddenSince=-1;}
+    void reset(){cancelResume();mode="unknown";pending=false;away=false;normalVisible=false;normalConfirmed=false;attempts=0;retryAt=-1;hiddenSince=-1;}
     void manualExit(long now){reset();mode="normal";}
     void manualEnter(){reset();mode="full";}
-    void suspend(){away=true;normalVisible=false;hiddenSince=-1;attempts=0;retryAt=-1;}
+    void suspend(){away=true;if(wanted())pending=true;normalVisible=false;hiddenSince=-1;attempts=0;retryAt=-1;}
     void attempt(){if(shouldRestore())attempts++;}
     void adSeen(long now){if(wanted())pending=true;}
     boolean shouldReveal(boolean smallPlayer,boolean ad,long now){return wanted()&&!away&&smallPlayer&&!normalVisible&&!ad;}
     static boolean manualExitEvent(boolean fromFull,boolean exitLabel,boolean enterLabel,boolean automatic){return !automatic&&(fromFull||exitLabel&&!enterLabel);}
-    void playPause(long now){}
+    void playPause(long now){cancelResume();}
     void observe(boolean enabled,boolean full,boolean normal,boolean ad,long now){
         if(!enabled){reset();return;}
         if(away){away=false;attempts=0;retryAt=-1;normalVisible=false;}

@@ -83,7 +83,8 @@ public class MainActivity extends Activity {
         addSwitch(hero,"Notifica standard","Alternativa se HyperOS non mostra la vista compatta. I comandi possono richiedere l’espansione.","notification_native",false);
         LinearLayout features=card(root);add(features,bold("Automazione",19,ink),0);
         addSwitch(features,"Salta annunci","Salta quando il pulsante è disponibile, anche in verticale.","skip",true);line(features);
-        addSwitch(features,"Mantieni tutto schermo","Ricorda la modalità durante pausa, annunci e ritorno dalla Home.","fullscreen",true);line(features);
+        addSwitch(features,"Mantieni tutto schermo","Ripristina la modalità scelta anche dopo blocco e sblocco del tablet.","fullscreen",true);line(features);
+        addSwitch(features,"Riprendi dopo lo sblocco","Riprende il video soltanto se era in riproduzione prima del blocco.","resume_after_screen_off",true);line(features);
         addSwitch(features,"Silenzia pubblicità","Può influire sul volume multimediale condiviso; lo ripristina al termine.","mute_ads",false);line(features);
         Switch vision=toggle("AI Vision · riconoscimento visivo");
         boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
