@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="48dp" android:orientation="horizontal"
+    android:gravity="center_vertical">
+    <LinearLayout android:id="@+id/n_title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="4dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="MDO Skip"
+            android:textStyle="bold" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/notification_primary"/>
+        <TextView android:id="@+id/n_state" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Attivo" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/notification_secondary"/>
+    </LinearLayout>
+    <TextView android:id="@+id/n_pause" style="@style/SkipNotificationAction" android:text="Pausa" android:drawableTop="@drawable/ic_skip_pause"/>
+    <TextView android:id="@+id/n_stop" style="@style/SkipNotificationAction" android:text="Stop" android:drawableTop="@drawable/ic_skip_stop"/>
+    <TextView android:id="@+id/n_update" style="@style/SkipNotificationAction" android:text="OTA" android:drawableTop="@drawable/ic_skip_refresh"/>
+</LinearLayout>

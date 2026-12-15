@@ -1,4 +1,4 @@
-# MDO Skip 0.6.0 — Android
+# MDO Skip 0.7.0 — Android
 
 Progetto Java nativo, Android 8+, con ML Kit OCR locale opzionale; Internet utilizzato per aggiornamenti GitHub. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Salta funziona indipendentemente dal tutto schermo; il ripristino è separato e opzionale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
 
@@ -35,3 +35,6 @@ Salta funziona in qualsiasi orientamento, anche con le preferenze delle versioni
 
 ## 0.6.0
 La preferenza fullscreen rimane in memoria mentre il servizio è attivo, anche senza annunci e durante il passaggio ad altre app. Al ritorno su YouTube, o se il player si riduce durante una pausa, tenta il ripristino soltanto tramite il controllo fullscreen identificato; non preme Play/Pausa. Massimo quattro tentativi per transizione, riarmati quando il controllo scompare/riappare o YouTube torna in primo piano. Il tasto di uscita fullscreen esplicito annulla la preferenza. Il gesto Indietro, il mini-player senza controllo fullscreen e un riavvio del servizio non sono garantiti. Verificare su dispositivo.
+
+## 0.7.0 — MDO Fluid e controlli rapidi
+Notifica ongoing a bassa priorità con tre comandi nella vista compatta: Pausa/Riprendi, Stop e OTA/Installa. Pausa sospende tutte le azioni, incluso OCR e mute; Stop arresta l'automazione, rimuove la notifica e conserva le preferenze per riavvio dall'app. L'accessibilità resta abilitata. OTA verifica il manifest in background; Installa apre direttamente il flusso di download verificato, con conferma del sistema Android. Android 13+ richiede il permesso notifiche; Android 14+ e alcune personalizzazioni OEM possono consentire di rimuovere le notifiche ongoing o ridurre lo spazio della vista compatta. UI nativa MDO Fluid adattata alle linee guida Rifornimento: card 20dp, bordo 1dp, accento verde acqua, tema di sistema chiaro/scuro. Verifica visiva fisica necessaria.

@@ -1,94 +1,155 @@
 package it.mdovideo.skip;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.*;
-import android.graphics.Color;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
-    private TextView status;
+    private TextView status,detail;
+    private Button run,stop,permission,notifications;
     private Updater updater;
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private TextView text(String value, int size, int color) {
-        TextView t = new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(color); return t;
+    private int bg,surface,outline,ink,muted,accent,accentInk;
+    private boolean light;
+    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,key)->{if("run_state".equals(key))refreshState();};
+    private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    private void palette(){
+        light=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)!=Configuration.UI_MODE_NIGHT_YES;
+        bg=light?0xfff2f6f5:0xff101719;surface=light?0xffffffff:0xff1b2528;outline=light?0xffd8e4e0:0xff344447;
+        ink=light?0xff172926:0xffe6f4f1;muted=light?0xff526d67:0xffa4bbb7;accent=light?0xff087c6a:0xff67d9c1;accentInk=light?Color.WHITE:0xff102b24;
     }
-    @Override public void onCreate(Bundle b) {
-        super.onCreate(b);
-        prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        getWindow().setStatusBarColor(Color.rgb(17,21,24));
-        getWindow().setNavigationBarColor(Color.rgb(17,21,24));
-        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true);
-        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(24),dp(56),dp(24),dp(32)); l.setBackgroundColor(Color.rgb(17,21,24));
-        scroll.addView(l); setContentView(scroll);
-        l.addView(text("MDO / UTILITIES", 13, 0xff9aaab0));
-        l.addView(text("Skip", 42, 0xffe6f4f1));
-        l.addView(text("Automazione locale per YouTube", 16, 0xffb7c8c8));
-        status = text("", 17, 0xff8fe3ce); status.setPadding(0,dp(28),0,dp(18)); l.addView(status);
-        Button permission = new Button(this); permission.setText("Impostazioni accessibilità");
-        permission.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); l.addView(permission);
-        addSwitch(l,"Salta annunci disponibili", "skip");
-        addSwitch(l,"Mantieni tutto schermo", "fullscreen");
-        addSwitch(l,"Silenzia pubblicità", "mute_ads",false);
-        l.addView(text("Solo annunci del player riconosciuti. Agisce sul volume multimediale del dispositivo, anche su altri audio contemporanei; ripristina il volume alla fine dell’annuncio o all’uscita da YouTube. In caso di arresto forzato può essere necessario ripristinarlo manualmente.",13,0xffb7c8c8));
-        l.addView(text("Salta funziona anche in verticale. Mantieni tutto schermo ricorda il fullscreen durante pubblicità, pausa e passaggio alla Home di Android. Il tasto di uscita fullscreen annulla il ripristino.", 13, 0xffb7c8c8));
-        Switch vision=new Switch(this); vision.setText("AI Vision • riconoscimento visivo"); vision.setTextSize(17); vision.setTextColor(0xffe6f4f1); vision.setPadding(0,dp(14),0,dp(14));
-        boolean supported=android.os.Build.VERSION.SDK_INT>=30;
-        vision.setEnabled(supported); vision.setChecked(supported&&prefs.getBoolean("vision",false));
-        vision.setOnCheckedChangeListener((button,checked)->{
+    private GradientDrawable panel(int color,int border,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;
+    }
+    private TextView text(String value,int size,int color){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;
+    }
+    private TextView bold(String value,int size,int color){TextView t=text(value,size,color);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return t;}
+    private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private void add(LinearLayout l,View v,int top){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(top);l.addView(v,lp);}
+    private LinearLayout card(LinearLayout parent){
+        LinearLayout l=column();l.setBackground(panel(surface,outline,20));l.setPadding(dp(18),dp(16),dp(18),dp(16));add(parent,l,12);return l;
+    }
+    private Button button(String label,boolean primary,Runnable action){
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?accentInk:ink);
+        b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(12),dp(8),dp(12),dp(8));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(light?0x18000000:0x25ffffff),panel(primary?accent:surface,primary?0:outline,18),null));
+        b.setOnClickListener(v->action.run());return b;
+    }
+    private void line(LinearLayout l){View v=new View(this);v.setBackgroundColor(outline);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(8);lp.bottomMargin=dp(8);l.addView(v,lp);}
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);prefs=getSharedPreferences("settings",MODE_PRIVATE);palette();
+        getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
+        getWindow().getDecorView().setSystemUiVisibility(light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
+        LinearLayout root=column();root.setPadding(dp(20),dp(24),dp(20),dp(24));scroll.addView(root);setContentView(scroll);
+        if(Build.VERSION.SDK_INT>=35)scroll.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
+        });
+        add(root,bold("MDO / UTILITIES",12,accent),0);add(root,bold("Skip",42,ink),2);
+        add(root,text("YouTube · Automazione locale",15,muted),2);
+        LinearLayout hero=card(root);
+        add(hero,bold("STATO SERVIZIO",12,muted),0);
+        status=bold("",24,accent);add(hero,status,8);detail=text("",14,muted);add(hero,detail,4);
+        LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);actions.setGravity(Gravity.CENTER_VERTICAL);
+        run=button("Pausa",true,()->{
+            if(!accessEnabled()){openAccessibility();return;}
+            ControlReceiver.set(prefs,ControlReceiver.RUNNING.equals(ControlReceiver.state(prefs))?ControlReceiver.PAUSED:ControlReceiver.RUNNING);refreshState();
+        });
+        stop=button("Interrompi",false,()->{ControlReceiver.set(prefs,ControlReceiver.STOPPED);refreshState();});
+        actions.addView(run,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(0,-2,1);sp.leftMargin=dp(8);actions.addView(stop,sp);add(hero,actions,16);
+        permission=button("Abilita accessibilità",false,this::openAccessibility);add(hero,permission,8);
+        notifications=button("Consenti notifiche",false,this::askNotifications);add(hero,notifications,8);
+        LinearLayout features=card(root);add(features,bold("Automazione",19,ink),0);
+        addSwitch(features,"Salta annunci","Salta quando il pulsante è disponibile, anche in verticale.","skip",true);line(features);
+        addSwitch(features,"Mantieni tutto schermo","Ricorda la modalità durante pausa, annunci e ritorno dalla Home.","fullscreen",true);line(features);
+        addSwitch(features,"Silenzia pubblicità","Può influire sul volume multimediale condiviso; lo ripristina al termine.","mute_ads",false);line(features);
+        Switch vision=toggle("AI Vision · riconoscimento visivo");
+        boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
+        vision.setOnCheckedChangeListener((b1,checked)->{
             if(!checked){prefs.edit().putBoolean("vision",false).apply();return;}
             new android.app.AlertDialog.Builder(this).setTitle("Attiva AI Vision?")
-                .setMessage("Quando YouTube è in primo piano e il pulsante Salta non è accessibile, MDO Skip può acquisire schermate e riconoscere il testo in memoria con ML Kit. Le immagini non sono conservate né inviate dall'app. Interviene soltanto quando riconosce un annuncio e il relativo pulsante. Puoi disattivare questa funzione in qualsiasi momento.")
+                .setMessage("Quando YouTube è in primo piano e Salta non è accessibile, MDO Skip può acquisire schermate e riconoscere il testo in memoria con ML Kit. Le immagini non sono conservate né inviate dall'app. Interviene soltanto con un annuncio e relativo pulsante riconosciuti.")
                 .setPositiveButton("Attiva",(d,w)->prefs.edit().putBoolean("vision",true).apply())
-                .setNegativeButton("Annulla",(d,w)->vision.setChecked(false))
-                .setOnCancelListener(d->vision.setChecked(false)).show();
+                .setNegativeButton("Annulla",(d,w)->vision.setChecked(false)).setOnCancelListener(d->vision.setChecked(false)).show();
         });
-        l.addView(vision);
-        l.addView(text(supported?"Modello OCR locale, senza chiave API.":"AI Vision richiede Android 11 o superiore.",13,0xffb7c8c8));
-        TextView note = text("Il servizio legge i controlli di YouTube. AI Vision, se attivata, analizza schermate temporanee senza conservarle. Gli aggiornamenti usano GitHub. Non salta gli annunci privi del pulsante Salta. Il ripristino del tutto schermo è sperimentale.", 14, 0xffb7c8c8);
-        note.setPadding(0,dp(24),0,dp(24)); l.addView(note);
-        Button youtube = new Button(this); youtube.setText("Apri YouTube"); youtube.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/")); i.setPackage("com.google.android.youtube");
-            try { startActivity(i); } catch (android.content.ActivityNotFoundException e) { Toast.makeText(this,"YouTube non disponibile",Toast.LENGTH_SHORT).show(); }
-        }); l.addView(youtube);
-        l.addView(text("Diagnostica e aggiornamenti", 20, 0xffe6f4f1));
-        Button logs=new Button(this); logs.setText("Registro attività"); logs.setOnClickListener(v->showLogs()); l.addView(logs);
+        add(features,vision,0);add(features,text(supported?"OCR locale, senza chiave API.":"Richiede Android 11 o superiore.",13,muted),2);
+        LinearLayout tools=card(root);add(tools,bold("Strumenti",19,ink),0);
+        add(tools,button("Apri YouTube",true,()->{
+            Intent i=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/"));i.setPackage("com.google.android.youtube");
+            try{startActivity(i);}catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"YouTube non disponibile",Toast.LENGTH_SHORT).show();}
+        }),12);
+        add(tools,button("Registro attività",false,this::showLogs),8);
         updater=new Updater(this);
-        Button updates=new Button(this); updates.setText("Controlla aggiornamenti OTA"); updates.setOnClickListener(v->updater.check(true)); l.addView(updates);
-        l.addView(text("Versione "+updater.versionName(),12,0xff9aaab0));
-        l.post(()->{if(!isFinishing()&&!isDestroyed())updater.check(false);});
+        add(tools,button("Controlla aggiornamenti OTA",false,()->updater.check(true)),8);
+        add(root,text("MDO Fluid · Versione "+updater.versionName(),12,muted),18);
+        prefs.registerOnSharedPreferenceChangeListener(listener);
+        boolean install=ControlReceiver.INSTALL.equals(getIntent().getAction());
+        if(install){getIntent().setAction(null);scroll.post(()->updater.checkAndDownload());}
+        else scroll.post(()->{if(!isFinishing()&&!isDestroyed())updater.check(false);});
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!prefs.getBoolean("asked_notifications",false)){
+            prefs.edit().putBoolean("asked_notifications",true).apply();askNotifications();
+        }
+    }
+    private Switch toggle(String label){
+        Switch s=new Switch(this);s.setText(label);s.setTextSize(16);s.setTextColor(ink);s.setMinHeight(dp(48));
+        s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{accent,muted}));
+        s.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{light?0xffb3ded5:0xff315f58,outline}));return s;
+    }
+    private void addSwitch(LinearLayout parent,String title,String description,String key,boolean def){
+        Switch s=toggle(title);s.setChecked(prefs.getBoolean(key,def));s.setOnCheckedChangeListener((b,v)->prefs.edit().putBoolean(key,v).apply());add(parent,s,4);add(parent,text(description,13,muted),0);
+    }
+    private void openAccessibility(){startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+    private boolean accessEnabled(){
+        String enabled=Settings.Secure.getString(getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        ComponentName target=new ComponentName(this,SkipService.class);
+        if(enabled!=null){TextUtils.SimpleStringSplitter splitter=new TextUtils.SimpleStringSplitter(':');splitter.setString(enabled);while(splitter.hasNext())if(target.equals(ComponentName.unflattenFromString(splitter.next())))return true;}
+        return false;
+    }
+    private boolean notificationsEnabled(){return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();}
+    private void askNotifications(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},707);
+        }else if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!prefs.getBoolean("notification_requested_once",false)){
+            prefs.edit().putBoolean("notification_requested_once",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},707);
+        }else{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
+    }
+    private void refreshState(){
+        if(status==null||run==null)return;
+        boolean access=accessEnabled();String mode=ControlReceiver.state(prefs);boolean active=access&&ControlReceiver.RUNNING.equals(mode),paused=access&&ControlReceiver.PAUSED.equals(mode);
+        status.setText(active?"●  Attivo":paused?"●  In pausa":"○  Interrotto");status.setTextColor(active?accent:muted);
+        detail.setText(!access?"Abilita il servizio di accessibilità per iniziare.":active?"Salto e fullscreen pronti secondo le impostazioni.":paused?"Automazione sospesa. Riprendi quando vuoi.":"Automazione ferma. Le impostazioni restano salvate.");
+        run.setText(!access?"Attiva":active?"Pausa":paused?"Riprendi":"Avvia");stop.setEnabled(access&&(active||paused));stop.setAlpha(stop.isEnabled()?1f:.45f);
+        permission.setVisibility(access?View.GONE:View.VISIBLE);notifications.setVisibility(notificationsEnabled()?View.GONE:View.VISIBLE);
     }
     private void showLogs(){
         String entries=Diagnostics.read(this);
-        new android.app.AlertDialog.Builder(this).setTitle("Registro attività")
-          .setMessage(entries.isEmpty()?"Nessun evento registrato. Apri YouTube e riprova.":entries)
-          .setPositiveButton("Chiudi",null)
-          .setNeutralButton("Copia",(d,w)->{
-              android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-              clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MDO Skip",entries));
-          })
-          .setNegativeButton("Svuota",(d,w)->Diagnostics.clear(this)).show();
+        new android.app.AlertDialog.Builder(this).setTitle("Registro attività").setMessage(entries.isEmpty()?"Nessun evento registrato. Apri YouTube e riprova.":entries)
+        .setPositiveButton("Chiudi",null).setNeutralButton("Copia",(d,w)->{
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MDO Skip",entries));
+        }).setNegativeButton("Svuota",(d,w)->Diagnostics.clear(this)).show();
     }
-    private void addSwitch(LinearLayout l,String label,String key) {addSwitch(l,label,key,true);}
-    private void addSwitch(LinearLayout l,String label,String key,boolean defaultValue) {
-        Switch s = new Switch(this); s.setText(label); s.setTextSize(17); s.setTextColor(0xffe6f4f1); s.setPadding(0,dp(14),0,dp(14));
-        s.setChecked(prefs.getBoolean(key,defaultValue)); s.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean(key,checked).apply()); l.addView(s);
-    }
-    @Override protected void onResume() {
-        super.onResume(); if(status == null) return;
-        String enabled = Settings.Secure.getString(getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        ComponentName target = new ComponentName(this,SkipService.class); boolean active=false;
-        if(enabled != null) { TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':'); splitter.setString(enabled);
-            while(splitter.hasNext()) { if(target.equals(ComponentName.unflattenFromString(splitter.next()))) {active=true; break;} } }
-        if(updater!=null)updater.onResume();
-        status.setText(active ? "● Servizio abilitato" : "○ Servizio disattivato");
-    }
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(ControlReceiver.INSTALL.equals(i.getAction())&&updater!=null){i.setAction(null);updater.checkAndDownload();}}
+    @Override protected void onResume(){super.onResume();refreshState();if(updater!=null)updater.onResume();if(prefs!=null)prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);refreshState();if(prefs!=null)prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}
+    @Override protected void onDestroy(){if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(listener);super.onDestroy();}
 }

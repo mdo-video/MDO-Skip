@@ -49,25 +49,35 @@ final class Updater {
         }
         throw new IOException("Troppi reindirizzamenti");
     }
-    private JSONObject metadata()throws Exception{
+    private static JSONObject metadata()throws Exception{
         HttpsURLConnection c=connect(REPO+"latest/download/update.json");
         try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>16384)throw new IOException("Manifest troppo grande");out.write(buf,0,n);}
             return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
         }finally{c.disconnect();}
     }
-    void check(boolean manual){
+    static final class ReleaseInfo {
+        final int code;final String name,hash;
+        ReleaseInfo(int code,String name,String hash){this.code=code;this.name=name;this.hash=hash;}
+    }
+    static ReleaseInfo lookup(android.content.Context context)throws Exception{
+        JSONObject info=metadata();int code=info.getInt("versionCode");String name=info.getString("versionName");
+        String hash=info.getString("sha256").toLowerCase(Locale.ROOT);
+        if(code<=0||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-f0-9]{64}"))throw new IOException("Manifest non valido");
+        return code>context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionCode?new ReleaseInfo(code,name,hash):null;
+    }
+    void check(boolean manual){check(manual,false);}
+    void checkAndDownload(){check(true,true);}
+    private void check(boolean manual,boolean installNow){
         if(busy){if(manual)toast("Controllo già in corso");return;}
         busy=true;
         new Thread(()->{
             try{
-                JSONObject info=metadata();int code=info.getInt("versionCode");String name=info.getString("versionName");
-                String hash=info.getString("sha256").toLowerCase(Locale.ROOT);
-                if(code<=0||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-f0-9]{64}"))throw new IOException("Manifest non valido");
-                boolean available=code>currentCode();
+                ReleaseInfo info=lookup(activity);
                 activity.runOnUiThread(()->{
                     busy=false;if(!alive())return;
-                    if(available)new AlertDialog.Builder(activity).setTitle("Aggiornamento disponibile").setMessage("MDO Skip "+name+"\nScaricare e installare la nuova versione?").setPositiveButton("Scarica",(d,w)->download(code,name,hash)).setNegativeButton("Dopo",null).show();
+                    if(info!=null&&installNow)download(info.code,info.name,info.hash);
+                    else if(info!=null)new AlertDialog.Builder(activity).setTitle("Aggiornamento disponibile").setMessage("MDO Skip "+info.name+"\nScaricare e installare la nuova versione?").setPositiveButton("Scarica",(d,w)->download(info.code,info.name,info.hash)).setNegativeButton("Dopo",null).show();
                     else if(manual)toast("Hai già l'ultima versione");
                 });
             }catch(Exception e){activity.runOnUiThread(()->{busy=false;if(manual)toast("Aggiornamento non disponibile: "+e.getMessage());});}
