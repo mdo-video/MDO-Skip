@@ -1,35 +1,40 @@
 package it.mdovideo.skip;
 
-/** Remembers a confirmed or requested fullscreen session across an ad transition. */
+/** Remembers fullscreen intent while the accessibility service is alive. */
 final class FullscreenPolicy {
-    private static final long TRANSITION_GRACE=4500, RESTORE_TIMEOUT=12000;
-    private boolean wanted,pending,manualBlock;
-    private long normalSince=-1,lastAd=-1,manualAt=-1;
+    private static final int MAX_ATTEMPTS=4;
+    private boolean wanted,pending,manualBlock,away,normalVisible;
+    private int attempts;
+    private long manualAt=-1,hiddenSince=-1;
     boolean wanted(){return wanted;}
     boolean pending(){return pending;}
-    boolean shouldRestore(){return wanted&&pending&&!manualBlock;}
-    void reset(){wanted=false;pending=false;manualBlock=false;normalSince=-1;lastAd=-1;manualAt=-1;}
+    boolean shouldRestore(){return wanted&&pending&&!manualBlock&&!away&&normalVisible&&attempts<MAX_ATTEMPTS;}
+    void reset(){wanted=false;pending=false;manualBlock=false;away=false;normalVisible=false;attempts=0;manualAt=-1;hiddenSince=-1;}
     void manualExit(long now){reset();manualBlock=true;manualAt=now;}
     void manualEnter(){reset();wanted=true;}
-    void adSeen(long now){if(wanted&&!manualBlock){lastAd=now;pending=true;}}
+    void suspend(){away=true;normalVisible=false;hiddenSince=-1;attempts=0;}
+    void attempt(){if(shouldRestore())attempts++;}
+    void adSeen(long now){if(wanted&&!manualBlock)pending=true;}
     void observe(boolean enabled,boolean full,boolean normal,boolean ad,long now){
         if(!enabled){reset();return;}
+        if(away){away=false;attempts=0;normalVisible=false;hiddenSince=-1;}
         if(manualBlock){
             if(normal&&!full){manualBlock=false;manualAt=-1;}
             else if(full&&now-manualAt>=2500&&!ad){manualBlock=false;manualAt=-1;}
             else return;
         }
         if(full){
-            wanted=true;pending=false;normalSince=-1;lastAd=-1;
-            if(ad)adSeen(now);
+            wanted=true;pending=false;attempts=0;normalVisible=false;hiddenSince=-1;
             return;
         }
         if(!wanted)return;
-        if(ad)adSeen(now);
-        if(pending&&lastAd>=0&&now-lastAd>RESTORE_TIMEOUT){reset();return;}
-        if(normal){
-            if(normalSince<0)normalSince=now;
-            if(!pending&&now-normalSince>=TRANSITION_GRACE)reset();
-        }else normalSince=-1;
+        if(!normal){
+            if(normalVisible||hiddenSince<0)hiddenSince=now;
+            normalVisible=false;
+            return;
+        }
+        if(!normalVisible&&hiddenSince>=0&&now-hiddenSince>=1200)attempts=0;
+        normalVisible=true;hiddenSince=-1;
+        pending=true;
     }
 }
