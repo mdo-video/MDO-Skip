@@ -1,4 +1,4 @@
-# MDO Skip 0.7.2 — Android
+# MDO Skip 0.7.3 — Android
 
 Progetto Java nativo, Android 8+, con ML Kit OCR locale opzionale; Internet utilizzato per aggiornamenti GitHub. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Salta funziona indipendentemente dal tutto schermo; il ripristino è separato e opzionale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
 
@@ -44,3 +44,6 @@ Il click sul toggle fullscreen usa anche lo stato osservato prima del click, per
 
 ## 0.7.2 — Affidabilità notifiche
 Nuovo canale a priorità normale senza suono o vibrazione, layout compatto semplificato, azioni native e fallback standard quando la pubblicazione non viene confermata. La Home mostra lo stato reale del collegamento di accessibilità e della notifica, consente la ripubblicazione e la selezione manuale della modalità standard. Android può confermare una notifica attiva senza garantire che la skin OEM la mostri visivamente. Nessuna modifica alla logica fullscreen o Salta.
+
+## 0.7.3 — MDO Fluid, dialoghi e tablet
+Componente condiviso per tutti i dialoghi interni: aggiornamento disponibile, download con avanzamento quando disponibile, verifica, errori, autorizzazione installazione, AI Vision, registro e conferma cancellazione. Tema chiaro/scuro, angoli 26dp, azioni 48dp e larghezza massima 440dp; Home centrata con larghezza massima 680dp. Le finestre di autorizzazione e installazione del sistema Android restano native. Nessuna modifica alle automazioni o alla firma OTA. Verifica visiva fisica necessaria.

@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
-        LinearLayout root=column();root.setPadding(dp(20),dp(24),dp(20),dp(24));scroll.addView(root);setContentView(scroll);
+        LinearLayout root=column();root.setPadding(dp(20),dp(24),dp(20),dp(24));android.widget.FrameLayout frame=new android.widget.FrameLayout(this);scroll.addView(frame);android.widget.FrameLayout.LayoutParams contentParams=new android.widget.FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels,dp(680)),-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);frame.addView(root,contentParams);frame.addOnLayoutChangeListener((v,l,t,r,bt,ol,ot,orr,ob)->{int width=Math.min(r-l,dp(680));if(width>0&&contentParams.width!=width){contentParams.width=width;root.setLayoutParams(contentParams);}});setContentView(scroll);
         if(Build.VERSION.SDK_INT>=35)scroll.setOnApplyWindowInsetsListener((v,insets)->{
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
@@ -89,10 +89,7 @@ public class MainActivity extends Activity {
         boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
         vision.setOnCheckedChangeListener((b1,checked)->{
             if(!checked){prefs.edit().putBoolean("vision",false).apply();return;}
-            new android.app.AlertDialog.Builder(this).setTitle("Attiva AI Vision?")
-                .setMessage("Quando YouTube è in primo piano e Salta non è accessibile, MDO Skip può acquisire schermate e riconoscere il testo in memoria con ML Kit. Le immagini non sono conservate né inviate dall'app. Interviene soltanto con un annuncio e relativo pulsante riconosciuti.")
-                .setPositiveButton("Attiva",(d,w)->prefs.edit().putBoolean("vision",true).apply())
-                .setNegativeButton("Annulla",(d,w)->vision.setChecked(false)).setOnCancelListener(d->vision.setChecked(false)).show();
+            new FluidDialog(this,"MDO SKIP · PRIVACY","Attiva AI Vision?","Quando YouTube è in primo piano e Salta non è accessibile, MDO Skip può acquisire schermate e riconoscere il testo in memoria con ML Kit. Le immagini non sono conservate né inviate dall’app. Interviene soltanto con un annuncio e relativo pulsante riconosciuti.").action("Attiva",true,()->prefs.edit().putBoolean("vision",true).apply()).action("Annulla",false,()->vision.setChecked(false)).cancelAction(()->vision.setChecked(false)).show();
         });
         add(features,vision,0);add(features,text(supported?"OCR locale, senza chiave API.":"Richiede Android 11 o superiore.",13,muted),2);
         LinearLayout tools=card(root);add(tools,bold("Strumenti",19,ink),0);
@@ -147,11 +144,11 @@ public class MainActivity extends Activity {
     }
     private void showLogs(){
         String entries=Diagnostics.read(this);
-        new android.app.AlertDialog.Builder(this).setTitle("Registro attività").setMessage(entries.isEmpty()?"Nessun evento registrato. Apri YouTube e riprova.":entries)
-        .setPositiveButton("Chiudi",null).setNeutralButton("Copia",(d,w)->{
+        new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Registro attività",entries.isEmpty()?"Nessun evento registrato. Apri YouTube e riprova.":entries)
+        .action("Copia registro",true,()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MDO Skip",entries));
-        }).setNegativeButton("Svuota",(d,w)->Diagnostics.clear(this)).show();
+        }).action("Svuota",false,()->new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Svuotare il registro?","Verranno rimossi tutti gli eventi locali.").action("Svuota registro",true,()->Diagnostics.clear(this)).action("Annulla",false,null).show()).action("Chiudi",false,null).show();
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(ControlReceiver.INSTALL.equals(i.getAction())&&updater!=null){i.setAction(null);updater.checkAndDownload();}}
     @Override protected void onResume(){super.onResume();refreshState();if(updater!=null)updater.onResume();if(prefs!=null)prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}

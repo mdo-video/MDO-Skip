@@ -57,7 +57,7 @@ public class SkipService extends AccessibilityService {
     @Override protected void onServiceConnected(){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         adAudio=new AdAudio(this);
-        Diagnostics.add(this,"Servizio connesso (0.7.2)");
+        Diagnostics.add(this,"Servizio connesso (0.7.3)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();

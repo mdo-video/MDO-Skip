@@ -1,7 +1,5 @@
 package it.mdovideo.skip;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -77,31 +75,32 @@ final class Updater {
                 activity.runOnUiThread(()->{
                     busy=false;if(!alive())return;
                     if(info!=null&&installNow)download(info.code,info.name,info.hash);
-                    else if(info!=null)new AlertDialog.Builder(activity).setTitle("Aggiornamento disponibile").setMessage("MDO Skip "+info.name+"\nScaricare e installare la nuova versione?").setPositiveButton("Scarica",(d,w)->download(info.code,info.name,info.hash)).setNegativeButton("Dopo",null).show();
-                    else if(manual)toast("Hai già l'ultima versione");
+                    else if(info!=null)new FluidDialog(activity,"MDO SKIP · OTA","Aggiornamento disponibile","Versione "+versionName()+"  →  "+info.name+"\n\nScarica la nuova versione. Le impostazioni rimarranno salvate.").action("Scarica e installa",true,()->download(info.code,info.name,info.hash)).action("Non ora",false,null).show();
+                    else if(manual)new FluidDialog(activity,"MDO SKIP · OTA","Sei aggiornato","La versione "+versionName()+" è già la più recente.").action("Chiudi",true,null).show();
                 });
-            }catch(Exception e){activity.runOnUiThread(()->{busy=false;if(manual)toast("Aggiornamento non disponibile: "+e.getMessage());});}
+            }catch(Exception e){activity.runOnUiThread(()->{busy=false;if(manual&&alive())new FluidDialog(activity,"MDO SKIP · OTA","Verifica non riuscita","Non è stato possibile controllare gli aggiornamenti.\n"+e.getMessage()).action("Riprova",true,()->check(true,installNow)).action("Chiudi",false,null).show();});}
         },"ota-check").start();
     }
     private void download(int code,String version,String expectedHash){
         if(busy||!alive())return;busy=true;
-        ProgressDialog dialog=new ProgressDialog(activity);dialog.setMessage("Scaricamento e verifica APK…");dialog.setIndeterminate(true);dialog.setCancelable(false);dialog.show();
+        FluidDialog dialog=new FluidDialog(activity,"MDO SKIP · OTA","Scaricamento aggiornamento","Preparazione della versione "+version+"…").withProgress().nonCancelable();dialog.show();
         new Thread(()->{
             File temp=new File(activity.getCacheDir(),"MDO-Skip-partial");
             try{
                 HttpsURLConnection c=connect(REPO+"download/v"+version+"/MDO-Skip.apk");
-                MessageDigest digest=MessageDigest.getInstance("SHA-256");int total=0;
+                MessageDigest digest=MessageDigest.getInstance("SHA-256");int total=0;long length=c.getContentLengthLong();int lastPercent=-1;
                 try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(temp)){
                     byte[] b=new byte[16384];int n;
-                    while((n=in.read(b))!=-1){total+=n;if(total>MAX_APK)throw new IOException("APK troppo grande");digest.update(b,0,n);out.write(b,0,n);}
+                    while((n=in.read(b))!=-1){total+=n;if(total>MAX_APK)throw new IOException("APK troppo grande");digest.update(b,0,n);out.write(b,0,n);if(length>0){int pct=(int)Math.min(99,total*100L/length);if(pct!=lastPercent){lastPercent=pct;activity.runOnUiThread(()->dialog.progress(pct,"Download in corso · "+pct+"%"));}}}
                 }finally{c.disconnect();}
+                activity.runOnUiThread(()->dialog.progress(-1,"Verifica integrità e firma dell’APK…"));
                 StringBuilder hex=new StringBuilder();for(byte b:digest.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));
                 if(!expectedHash.equals(hex.toString()))throw new IOException("Hash APK non valido");
                 verify(temp,code);
                 if(apk().exists()&&!apk().delete())throw new IOException("File precedente non eliminabile");
                 if(!temp.renameTo(apk()))throw new IOException("Salvataggio APK fallito");
                 activity.runOnUiThread(()->{busy=false;if(!alive())return;dialog.dismiss();install();});
-            }catch(Exception e){temp.delete();activity.runOnUiThread(()->{busy=false;if(!alive())return;dialog.dismiss();toast("Download non riuscito: "+e.getMessage());});}
+            }catch(Exception e){temp.delete();activity.runOnUiThread(()->{busy=false;if(!alive())return;dialog.dismiss();new FluidDialog(activity,"MDO SKIP · OTA","Download non riuscito",""+e.getMessage()).action("Riprova",true,()->download(code,version,expectedHash)).action("Chiudi",false,null).show();});}
         },"ota-download").start();
     }
     private static Signature[] signatures(PackageInfo p){
@@ -122,16 +121,16 @@ final class Updater {
         try{
             verify(apk(),-1);
             if(!activity.getPackageManager().canRequestPackageInstalls()){
-                new AlertDialog.Builder(activity).setTitle("Autorizza installazione").setMessage("Android richiede il permesso di installare aggiornamenti da MDO Skip. L'installazione richiederà comunque la tua conferma.").setPositiveButton("Apri impostazioni",(d,w)->{
+                new FluidDialog(activity,"MDO SKIP · OTA","Autorizza installazione","Android richiede il permesso di installare aggiornamenti da MDO Skip. L’installazione richiederà comunque la tua conferma.").action("Apri impostazioni",true,()->{
                     try{awaitPermission=true;activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}
                     catch(Exception e){awaitPermission=false;toast("Impostazione non disponibile");}
-                }).setNegativeButton("Annulla",null).show();return;
+                }).action("Annulla",false,null).show();return;
             }
             Intent intent=new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(UpdateProvider.APK_URI,"application/vnd.android.package-archive");
             intent.setClipData(ClipData.newRawUri("APK",UpdateProvider.APK_URI));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivity(intent);
-        }catch(Exception e){toast("Installazione non disponibile: "+e.getMessage());}
+        }catch(Exception e){if(alive())new FluidDialog(activity,"MDO SKIP · OTA","Installazione non disponibile",""+e.getMessage()).action("Chiudi",true,null).show();}
     }
 }
