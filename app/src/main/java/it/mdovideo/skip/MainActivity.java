@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
         LinearLayout features=card(root);add(features,bold("Automazione",19,ink),0);
         addSwitch(features,"Salta annunci","Salta quando il pulsante è disponibile, anche in verticale.","skip",true);line(features);
         addSwitch(features,"Mantieni tutto schermo","Ripristina la modalità scelta anche dopo blocco e sblocco del tablet.","fullscreen",true);line(features);
+        add(features,button("Modalità video memorizzata",false,()->new FluidDialog(this,"MDO SKIP","La tua scelta ha priorità","Usa questo comando se YouTube non comunica il gesto di entrata o uscita dal fullscreen. La modalità scelta resta memorizzata.").action("Schermo normale",true,()->prefs.edit().putString("preferred_player_mode","normal").putLong("manual_mode_request",System.nanoTime()).apply()).action("Schermo intero",false,()->prefs.edit().putString("preferred_player_mode","full").putLong("manual_mode_request",System.nanoTime()).apply()).action("Annulla",false,null).show()),6);line(features);
         addSwitch(features,"Riprendi dopo lo sblocco","Riprende il video soltanto se era in riproduzione prima del blocco.","resume_after_screen_off",true);line(features);
         addSwitch(features,"Silenzia pubblicità","Può influire sul volume multimediale condiviso; lo ripristina al termine.","mute_ads",false);line(features);
         Switch vision=toggle("AI Vision · riconoscimento visivo");

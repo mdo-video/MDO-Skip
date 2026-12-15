@@ -35,6 +35,18 @@ final class FullscreenPolicy {
     void adSeen(long now){if(wanted())pending=true;}
     boolean shouldReveal(boolean smallPlayer,boolean ad,long now){return wanted()&&!away&&smallPlayer&&!normalVisible&&!ad;}
     static boolean manualExitEvent(boolean fromFull,boolean exitLabel,boolean enterLabel,boolean automatic){return !automatic&&(fromFull||exitLabel&&!enterLabel);}
+    /** Snapshot of the actual control before the event wins over post-click labels. */
+    static int userToggle(int cachedAction,boolean fromFull,boolean fromNormal,boolean eventEnter,boolean eventExit,boolean sourceEnter,boolean sourceExit,boolean wanted){
+        if(cachedAction!=0)return cachedAction;
+        if(fromFull&&!fromNormal)return -1;
+        if(fromNormal&&!fromFull)return 1;
+        if(eventExit&&!eventEnter)return -1;
+        if(eventEnter&&!eventExit)return 1;
+        // The source is frequently already updated to the inverse action.
+        if(sourceEnter&&!sourceExit)return -1;
+        if(sourceExit&&!sourceEnter)return 1;
+        return wanted?-1:1;
+    }
     void playPause(long now){cancelResume();}
     void observe(boolean enabled,boolean full,boolean normal,boolean ad,long now){
         if(!enabled){reset();return;}

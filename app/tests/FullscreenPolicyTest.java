@@ -45,6 +45,13 @@ public final class FullscreenPolicyTest {
         p.screenOff(true,true);p.manualExit(10003000);check(!p.resumePending()&&!p.wanted(),"manual exit cancels resume and full");
         check(FullscreenPolicy.fullGeometry(2560,1440,2560,1600),"Pad 5 letterboxed fullscreen");
         check(!FullscreenPolicy.fullGeometry(1500,850,2560,1600),"Pad 5 small player");
+        check(FullscreenPolicy.userToggle(-1,false,true,true,false,true,false,true)==-1,"pre-click exit beats changed post-click state");
+        check(FullscreenPolicy.userToggle(1,true,false,false,true,false,true,false)==1,"pre-click enter beats changed post-click state");
+        check(FullscreenPolicy.userToggle(0,true,false,true,false,true,false,true)==-1,"observed full beats flipped label");
+        check(FullscreenPolicy.userToggle(0,false,true,false,true,false,true,false)==1,"observed normal beats flipped label");
+        check(FullscreenPolicy.userToggle(0,false,false,false,false,true,false,true)==-1,"source already shows enter after exit");
+        p.load("full");p.manualExit(11000000);p.adSeen(11000100);p.observe(true,false,true,true,11000200);
+        check(!p.shouldRestore(),"manual exit during ad cannot rearm");
         System.out.println("FullscreenPolicyTest OK");
     }
 }
