@@ -1,4 +1,4 @@
-# MDO Skip 0.7.5 — Android
+# MDO Skip 0.7.6 — Android
 
 Progetto Java nativo, Android 8+, con ML Kit OCR locale opzionale; Internet utilizzato per aggiornamenti GitHub. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Salta funziona indipendentemente dal tutto schermo; il ripristino è separato e opzionale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
 
@@ -53,3 +53,6 @@ Icona launcher adattiva con fondo verde petrolio opaco e simbolo skip chiaro, va
 
 ## 0.7.5 — Blocco e sblocco schermo
 Ricezione esplicita di SCREEN_OFF, SCREEN_ON e USER_PRESENT nel servizio, sospensione OCR/audio/gesti a schermo spento e con keyguard attivo, ripresa su YouTube dopo lo sblocco. La finestra di ripristino attende i controlli del player fino a 30 secondi dal ritorno, rispettando la riduzione manuale. Test JVM aggiunti per attesa, scelta manuale e ritorno già fullscreen. La memoria vale durante la vita del servizio; non forza la riproduzione o il riavvio di YouTube. Verifica fisica necessaria.
+
+## 0.7.6 — Preferenza fullscreen persistente e salto in modalità normale
+La modalità desiderata non scade e viene salvata nelle preferenze del servizio. Uscita esplicita annulla il ripristino; il fullscreen desiderato si ripristina anche dopo pause esterne come Silent, sospensione e sblocco. Quattro tentativi per ciclo, con attesa di 15 secondi prima di riprovare. Finestra di riattivazione fino a 45 secondi, nessuna azione su keyguard o app diverse da YouTube. Riconoscimento ampliato dei controlli Salta e fullscreen; OCR opzionale adattato al player piccolo. Un gesto non esposto da YouTube può non essere riconosciuto come manuale: verifica reale necessaria. Non cambia lo stato Play/Pausa. Test JVM aggiornati.

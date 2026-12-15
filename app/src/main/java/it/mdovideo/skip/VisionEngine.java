@@ -91,11 +91,11 @@ final class VisionEngine {
         for(Text.TextBlock block:result.getTextBlocks()){
             for(Text.Line line:block.getLines()){
                 String t=SkipService.label(line.getText());Rect box=line.getBoundingBox();
-                if(SkipService.adText(t))ad=true;
+                if(SkipService.adText(t)||SkipService.fullSkip(t))ad=true;
                 if(box==null||box.isEmpty())continue;
                 boolean exact=SkipService.shortSkip(t)||SkipService.fullSkip(t);
                 if(!exact)continue;
-                if(box.width()>width*0.30||box.height()>height*0.10||box.centerX()<width*0.30||box.centerY()<height*0.12)continue;
+                if(box.width()>width*0.45||box.height()>height*0.15||box.centerX()<width*0.22||box.centerY()<height*0.035)continue;
                 button=new Rect(box);candidates++;
             }
         }
