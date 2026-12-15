@@ -37,8 +37,9 @@ public class SkipService extends AccessibilityService {
     private final FullscreenPolicy fullscreen=new FullscreenPolicy();
     private SharedPreferences prefs;
     private SkipNotification notification;
+    static boolean connected;
     private final SharedPreferences.OnSharedPreferenceChangeListener controlListener=(preferences,key)->{
-        if("run_state".equals(key)||"notification_refresh".equals(key))applyControl();
+        if("run_state".equals(key)||"notification_refresh".equals(key)||"notification_native".equals(key))applyControl();
         else if("ota_request".equals(key)&&notification!=null)notification.check();
     };
     private VisionEngine vision;
@@ -56,8 +57,10 @@ public class SkipService extends AccessibilityService {
     @Override protected void onServiceConnected(){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         adAudio=new AdAudio(this);
-        Diagnostics.add(this,"Servizio connesso (0.7.1)");
+        Diagnostics.add(this,"Servizio connesso (0.7.2)");
         notification=new SkipNotification(this,prefs);
+        connected=true;
+        prefs.edit().putLong("service_connection",System.nanoTime()).apply();
         prefs.registerOnSharedPreferenceChangeListener(controlListener);
         applyControl();
     }
@@ -71,7 +74,8 @@ public class SkipService extends AccessibilityService {
         notification.render();
     }
     private void closeControl(){
-        if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(controlListener);
+        connected=false;
+        if(prefs!=null){prefs.unregisterOnSharedPreferenceChangeListener(controlListener);prefs.edit().putLong("service_connection",System.nanoTime()).apply();}
         if(notification!=null){notification.close();notification=null;}
     }
     private void schedule(long ms){

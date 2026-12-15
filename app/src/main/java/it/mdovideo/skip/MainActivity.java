@@ -23,12 +23,12 @@ import android.widget.*;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
-    private TextView status,detail;
+    private TextView status,detail,notificationStatus;
     private Button run,stop,permission,notifications;
     private Updater updater;
     private int bg,surface,outline,ink,muted,accent,accentInk;
     private boolean light;
-    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,key)->{if("run_state".equals(key))refreshState();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,key)->{if("run_state".equals(key)||"service_connection".equals(key)||"notification_status".equals(key))refreshState();};
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private void palette(){
         light=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)!=Configuration.UI_MODE_NIGHT_YES;
@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
     }
     private void line(LinearLayout l){View v=new View(this);v.setBackgroundColor(outline);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(8);lp.bottomMargin=dp(8);l.addView(v,lp);}
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);prefs=getSharedPreferences("settings",MODE_PRIVATE);palette();
+        super.onCreate(b);prefs=getSharedPreferences("settings",MODE_PRIVATE);palette();SkipNotification.ensureChannel(this);
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
@@ -71,13 +71,16 @@ public class MainActivity extends Activity {
         status=bold("",24,accent);add(hero,status,8);detail=text("",14,muted);add(hero,detail,4);
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);actions.setGravity(Gravity.CENTER_VERTICAL);
         run=button("Pausa",true,()->{
-            if(!accessEnabled()){openAccessibility();return;}
+            if(!accessEnabled()||!SkipService.connected){openAccessibility();return;}
             ControlReceiver.set(prefs,ControlReceiver.RUNNING.equals(ControlReceiver.state(prefs))?ControlReceiver.PAUSED:ControlReceiver.RUNNING);refreshState();
         });
         stop=button("Interrompi",false,()->{ControlReceiver.set(prefs,ControlReceiver.STOPPED);refreshState();});
         actions.addView(run,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(0,-2,1);sp.leftMargin=dp(8);actions.addView(stop,sp);add(hero,actions,16);
         permission=button("Abilita accessibilità",false,this::openAccessibility);add(hero,permission,8);
-        notifications=button("Consenti notifiche",false,this::askNotifications);add(hero,notifications,8);
+        notifications=button("Impostazioni notifiche",false,this::askNotifications);add(hero,notifications,8);
+        notificationStatus=text("",13,muted);add(hero,notificationStatus,10);
+        add(hero,button("Ripubblica notifica",false,()->{if(!SkipService.connected){openAccessibility();return;}if(!notificationsEnabled()){askNotifications();return;}prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}),8);
+        addSwitch(hero,"Notifica standard","Alternativa se HyperOS non mostra la vista compatta. I comandi possono richiedere l’espansione.","notification_native",false);
         LinearLayout features=card(root);add(features,bold("Automazione",19,ink),0);
         addSwitch(features,"Salta annunci","Salta quando il pulsante è disponibile, anche in verticale.","skip",true);line(features);
         addSwitch(features,"Mantieni tutto schermo","Ricorda la modalità durante pausa, annunci e ritorno dalla Home.","fullscreen",true);line(features);
@@ -124,21 +127,23 @@ public class MainActivity extends Activity {
         if(enabled!=null){TextUtils.SimpleStringSplitter splitter=new TextUtils.SimpleStringSplitter(':');splitter.setString(enabled);while(splitter.hasNext())if(target.equals(ComponentName.unflattenFromString(splitter.next())))return true;}
         return false;
     }
-    private boolean notificationsEnabled(){return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();}
+    private boolean notificationsEnabled(){return SkipNotification.channelEnabled(this);}
+    private void openChannel(){startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,SkipNotification.CHANNEL));}
     private void askNotifications(){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},707);
         }else if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!prefs.getBoolean("notification_requested_once",false)){
             prefs.edit().putBoolean("notification_requested_once",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},707);
-        }else{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
+        }else if(getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()){openChannel();}else{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
     }
     private void refreshState(){
         if(status==null||run==null)return;
-        boolean access=accessEnabled();String mode=ControlReceiver.state(prefs);boolean active=access&&ControlReceiver.RUNNING.equals(mode),paused=access&&ControlReceiver.PAUSED.equals(mode);
+        boolean access=accessEnabled();boolean bound=SkipService.connected;String mode=ControlReceiver.state(prefs);boolean active=access&&bound&&ControlReceiver.RUNNING.equals(mode),paused=access&&bound&&ControlReceiver.PAUSED.equals(mode);
         status.setText(active?"●  Attivo":paused?"●  In pausa":"○  Interrotto");status.setTextColor(active?accent:muted);
-        detail.setText(!access?"Abilita il servizio di accessibilità per iniziare.":active?"Salto e fullscreen pronti secondo le impostazioni.":paused?"Automazione sospesa. Riprendi quando vuoi.":"Automazione ferma. Le impostazioni restano salvate.");
-        run.setText(!access?"Attiva":active?"Pausa":paused?"Riprendi":"Avvia");stop.setEnabled(access&&(active||paused));stop.setAlpha(stop.isEnabled()?1f:.45f);
-        permission.setVisibility(access?View.GONE:View.VISIBLE);notifications.setVisibility(notificationsEnabled()?View.GONE:View.VISIBLE);
+        detail.setText(!access?"Abilita il servizio di accessibilità per iniziare.":!bound?"Accessibilità abilitata ma servizio non collegato. Riattivalo nelle impostazioni.":active?"Salto e fullscreen pronti secondo le impostazioni.":paused?"Automazione sospesa. Riprendi quando vuoi.":"Automazione ferma. Le impostazioni restano salvate.");
+        run.setText(!access||!bound?"Attiva":active?"Pausa":paused?"Riprendi":"Avvia");stop.setEnabled(access&&(active||paused));stop.setAlpha(stop.isEnabled()?1f:.45f);
+        permission.setVisibility(access&&bound?View.GONE:View.VISIBLE);notifications.setVisibility(notificationsEnabled()?View.GONE:View.VISIBLE);
+        if(notificationStatus!=null)notificationStatus.setText(!bound?"Notifica: servizio non collegato":!notificationsEnabled()?"Notifica: permesso o canale disattivato":ControlReceiver.STOPPED.equals(mode)?"Notifica: servizio interrotto":SkipNotification.posted(this)?"Notifica: pubblicata da Android":prefs.getString("notification_status","Notifica: in attesa di pubblicazione"));
     }
     private void showLogs(){
         String entries=Diagnostics.read(this);

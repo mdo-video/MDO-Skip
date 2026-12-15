@@ -1,4 +1,4 @@
-# MDO Skip 0.7.1 — Android
+# MDO Skip 0.7.2 — Android
 
 Progetto Java nativo, Android 8+, con ML Kit OCR locale opzionale; Internet utilizzato per aggiornamenti GitHub. Servizio di accessibilità abilitato volontariamente, limitato a YouTube. Il pulsante Salta è riconosciuto tramite ID e testi IT/EN. Il ripristino del tutto schermo è una euristica: richiede un controllo fullscreen riconoscibile e una pubblicità rilevata. Non forza la rotazione né usa coordinate fisse. Salta funziona indipendentemente dal tutto schermo; il ripristino è separato e opzionale. Non è un ad blocker: annunci non saltabili restano visibili. Nessuna garanzia di compatibilità con tutte le versioni di YouTube; verificare anche l'uscita volontaria e il cambio app. I termini di YouTube limitano l'accesso automatizzato; valutare la compatibilità prima dell'uso o della distribuzione.
 
@@ -41,3 +41,6 @@ Notifica ongoing a bassa priorità con tre comandi nella vista compatta: Pausa/R
 
 ## 0.7.1 — Priorità input utente
 Il click sul toggle fullscreen usa anche lo stato osservato prima del click, perché la descrizione del nodo può già essere cambiata. L'uscita manuale annulla il ripristino; il fullscreen automatico richiede un contesto recente di annuncio, play/pausa o ritorno in primo piano. Una riduzione non spiegata viene trattata come scelta dell'utente dopo una breve finestra di transizione. I gesti senza evento accessibile non sono distinguibili con certezza, specialmente se coincidono con una pubblicità. Nessuna intercettazione globale di tocchi o tasti.
+
+## 0.7.2 — Affidabilità notifiche
+Nuovo canale a priorità normale senza suono o vibrazione, layout compatto semplificato, azioni native e fallback standard quando la pubblicazione non viene confermata. La Home mostra lo stato reale del collegamento di accessibilità e della notifica, consente la ripubblicazione e la selezione manuale della modalità standard. Android può confermare una notifica attiva senza garantire che la skin OEM la mostri visivamente. Nessuna modifica alla logica fullscreen o Salta.
