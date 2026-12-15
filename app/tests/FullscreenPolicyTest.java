@@ -37,6 +37,23 @@ public final class FullscreenPolicyTest {
         check(p.wanted(),"new fullscreen after normal confirmed");
         p.observe(false,false,true,true,906000);
         check(!p.wanted(),"disabled protection");
+        p.manualEnter();p.observe(true,true,false,false,910000);
+        p.suspend();check(p.wanted()&&!p.shouldRestore(),"screen off saves fullscreen without actions");
+        p.observe(true,false,false,false,2000000);
+        check(!p.shouldRestore(),"unlock before player controls must not click");
+        p.observe(true,false,false,false,2015000);
+        p.observe(true,false,true,false,2020000);
+        check(p.shouldRestore(),"delayed player controls after unlocking restore fullscreen");
+        p.manualExit(2020100);p.suspend();
+        p.observe(true,false,true,false,3000000);
+        check(!p.wanted()&&!p.shouldRestore(),"manual small screen preserved across lock");
+        p.manualEnter();p.observe(true,true,false,false,3001000);p.suspend();
+        p.observe(true,true,false,false,4000000);
+        check(!p.shouldRestore(),"already fullscreen after unlock does not tap");
+        p.observe(true,false,true,false,4002000);
+        check(p.shouldRestore(),"delayed shrink after unlocking restores");
+        p.manualExit(4002100);p.observe(true,false,true,false,4002200);
+        check(!p.shouldRestore(),"manual exit immediately after unlock wins");
         System.out.println("FullscreenPolicyTest OK");
     }
 }

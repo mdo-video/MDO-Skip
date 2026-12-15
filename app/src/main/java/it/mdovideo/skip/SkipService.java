@@ -3,6 +3,12 @@ package it.mdovideo.skip;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.SharedPreferences;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.app.KeyguardManager;
+import android.os.Build;
 import android.content.res.Configuration;
 import android.graphics.Path;
 import android.graphics.Rect;
@@ -54,14 +60,48 @@ public class SkipService extends AccessibilityService {
     private int autoToggleWindow=-1;
     private boolean autoClickPending;
     private String previousState="";
+    private boolean screenReceiverRegistered;
+    private final BroadcastReceiver screenReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            String action=intent.getAction();
+            if(Intent.ACTION_SCREEN_OFF.equals(action)){
+                h.removeCallbacks(scanTask);scheduled=false;
+                if(adAudio!=null)adAudio.stop();
+                suspendFullscreen(running()&&prefs.getBoolean("fullscreen",true));
+                report(fullscreen.wanted()?"Schermo spento | fullscreen memorizzato":"Schermo spento | modalità normale");
+            }else if(Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action)){
+                if(running()){
+                    report("Schermo riattivato | attesa YouTube");
+                    h.removeCallbacks(scanTask);scheduled=false;schedule(250);
+                }
+            }
+        }
+    };
+    private boolean screenReady(){
+        android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+        KeyguardManager km=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+        return (pm==null||pm.isInteractive())&&(km==null||!km.isKeyguardLocked());
+    }
+    private void registerScreenReceiver(){
+        if(screenReceiverRegistered)return;
+        IntentFilter filter=new IntentFilter();
+        filter.addAction(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenReceiver,filter);
+        screenReceiverRegistered=true;
+    }
+    private void unregisterScreenReceiver(){
+        if(screenReceiverRegistered){unregisterReceiver(screenReceiver);screenReceiverRegistered=false;}
+    }
     @Override protected void onServiceConnected(){
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         adAudio=new AdAudio(this);
-        Diagnostics.add(this,"Servizio connesso (0.7.4)");
+        Diagnostics.add(this,"Servizio connesso (0.7.5)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
         prefs.registerOnSharedPreferenceChangeListener(controlListener);
+        registerScreenReceiver();
         applyControl();
     }
     private boolean running(){return prefs!=null&&ControlReceiver.RUNNING.equals(ControlReceiver.state(prefs));}
@@ -74,6 +114,7 @@ public class SkipService extends AccessibilityService {
         notification.render();
     }
     private void closeControl(){
+        unregisterScreenReceiver();
         connected=false;
         if(prefs!=null){prefs.unregisterOnSharedPreferenceChangeListener(controlListener);prefs.edit().putLong("service_connection",System.nanoTime()).apply();}
         if(notification!=null){notification.close();notification=null;}
@@ -82,7 +123,7 @@ public class SkipService extends AccessibilityService {
         if(running()&&!scheduled){scheduled=true;h.postDelayed(scanTask,ms);}
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e){
-        if(!running()||e==null||!YT.contentEquals(e.getPackageName()==null?"":e.getPackageName()))return;
+        if(!running()||!screenReady()||e==null||!YT.contentEquals(e.getPackageName()==null?"":e.getPackageName()))return;
         if(e.getEventType()==AccessibilityEvent.TYPE_VIEW_CLICKED){
             long now=SystemClock.elapsedRealtime();
             AccessibilityNodeInfo n=e.getSource();
@@ -179,7 +220,7 @@ public class SkipService extends AccessibilityService {
         Rect b=new Rect();n.getBoundsInScreen(b);return tapRect(b);
     }
     private boolean tapRect(Rect b){
-        if(!running()||gestureRunning)return false;
+        if(!running()||!screenReady()||gestureRunning)return false;
         android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
         ((android.view.WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
         if(b.isEmpty()||!b.intersect(0,0,dm.widthPixels,dm.heightPixels)||b.width()>dm.widthPixels*0.75||b.height()>dm.heightPixels*0.40)return false;
@@ -197,16 +238,15 @@ public class SkipService extends AccessibilityService {
     private void scan(){
         if(!running())return;
         boolean skipEnabled=prefs.getBoolean("skip",true),fullEnabled=prefs.getBoolean("fullscreen",true),muteEnabled=prefs.getBoolean("mute_ads",false);
-        android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
         if(!skipEnabled&&!fullEnabled&&!muteEnabled){if(adAudio!=null)adAudio.stop();reset();return;}
         if(!fullEnabled)fullscreen.reset();
-        if(pm!=null&&!pm.isInteractive()){if(adAudio!=null)adAudio.stop();suspendFullscreen(fullEnabled);return;}
+        if(!screenReady()){if(adAudio!=null)adAudio.stop();suspendFullscreen(fullEnabled);return;}
         AccessibilityNodeInfo root=getRootInActiveWindow();
         long now=SystemClock.elapsedRealtime();
         if(root==null){
             if(adAudio!=null)adAudio.stop();
             report("Interfaccia non disponibile");
-            if(lastYouTube>=0&&now-lastYouTube<2500){clearTransient();schedule(400);}else suspendFullscreen(fullEnabled);
+            if(lastYouTube>=0&&now-lastYouTube<2500){clearTransient();schedule(400);}else {suspendFullscreen(fullEnabled);if(fullscreen.wanted())schedule(1000);}
             return;
         }
         if(!YT.contentEquals(root.getPackageName()==null?"":root.getPackageName())){
@@ -272,7 +312,7 @@ public class SkipService extends AccessibilityService {
         schedule(450);
     }
     boolean visionStillAllowed(int window){
-        if(!running()||!visionAllowed||visionWindow!=window||prefs==null||!prefs.getBoolean("vision",false)||!prefs.getBoolean("skip",true)||gestureRunning)return false;
+        if(!running()||!screenReady()||!visionAllowed||visionWindow!=window||prefs==null||!prefs.getBoolean("vision",false)||!prefs.getBoolean("skip",true)||gestureRunning)return false;
         AccessibilityNodeInfo r=getRootInActiveWindow();if(r==null)return false;
         try{return YT.contentEquals(r.getPackageName()==null?"":r.getPackageName())&&r.getWindowId()==window;}
         finally{r.recycle();}
