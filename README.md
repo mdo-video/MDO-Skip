@@ -59,3 +59,6 @@ La modalità desiderata non scade e viene salvata nelle preferenze del servizio.
 
 ## 0.8.2 — Priorità input e Salta in modalità normale
 Snapshot del controllo fullscreen prima del click, confronto con eventi ritardati e distinzione delle azioni automatiche. Finestra di 700 ms prima del ripristino; sospensione durante tocchi comunicati dal sistema. Contesto annuncio e riconoscimento OCR estesi alla finestra attiva quando l'annuncio cambia geometria; verifica dei nodi prima del click e fallback dopo tentativi senza esito. Comando esplicito Modalità video memorizzata nelle impostazioni per gesti che YouTube non comunica. Nessuna intercettazione del touchscreen. Verifica fisica su Pad 5 necessaria.
+
+## 0.8.3
+Dopo due tentativi nativi senza scomparsa del pulsante, lascia una finestra di 3,6 secondi all'OCR opzionale per confermare due immagini; il click nativo non impedisce più il fallback. Un ID generico skip_button non basta da solo a identificare un annuncio.

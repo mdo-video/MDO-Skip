@@ -123,7 +123,7 @@ public class SkipService extends AccessibilityService {
         adAudio=new AdAudio(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
-        Diagnostics.add(this,"Servizio connesso (0.8.2)");
+        Diagnostics.add(this,"Servizio connesso (0.8.3)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -353,7 +353,7 @@ public class SkipService extends AccessibilityService {
                 if(n.isVisibleToUser()){
                     if(adMarker(n)||fullSkipNode(n))ad=true;
                     String ni=id(n);
-                    if(skipId(ni)||fullSkipNode(n)||ni.equals("ad_countdown")||ni.equals("ad_duration_remaining")||ni.equals("ad_progress")||ni.equals("ad_progress_bar"))playerAd=true;
+                    if((skipId(ni)&&!ni.equals("skip_button"))||fullSkipNode(n)||ni.equals("ad_countdown")||ni.equals("ad_duration_remaining")||ni.equals("ad_progress")||ni.equals("ad_progress_bar"))playerAd=true;
                     if(isExit(n)&&n.isEnabled()){exit=true;exitNode=n;}
                     if(isEnter(n)&&n.isEnabled())enter=n;
                     if(isToggleId(ni)&&n.isEnabled()&&!isExit(n))toggleNode=n;
@@ -433,12 +433,13 @@ public class SkipService extends AccessibilityService {
             visionAllowed=allowed&&(skip==null||skipFailures>=2)&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
             if(skip==null){forceTap=false;skipFailures=0;}
-            if(visionAllowed&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=1100)&&(lastSkip<0||now-lastSkip>1100)){
+            if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=1100)&&(lastSkip<0||now-lastSkip>1100)){
                 lastVision=now;
                 if(vision==null)vision=new VisionEngine(this);
                 vision.capture(visionWindow,ad||playerAd||recentAd,visionPlayer);
             }else if(!visionAllowed&&vision!=null)vision.reset();
-            if(allowed&&skip!=null&&!gestureRunning&&!userBusy()&&(lastSkip<0||now-lastSkip>900)){
+            boolean waitingVision=visionAllowed&&skipFailures>=2&&lastSkip>=0&&now-lastSkip<3600;
+            if(allowed&&skip!=null&&!waitingVision&&!gestureRunning&&!userBusy()&&(lastSkip<0||now-lastSkip>900)){
                 if(!skip.refresh()||!skip.isVisibleToUser()||!skip.isEnabled()){schedule(150);return;}
                 skipFailures++;
                 lastSkip=now;
