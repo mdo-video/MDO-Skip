@@ -69,12 +69,12 @@ public class SkipService extends AccessibilityService {
     private final SharedPreferences.OnSharedPreferenceChangeListener controlListener=(preferences,key)->{
         if("run_state".equals(key)||"notification_refresh".equals(key)||"notification_native".equals(key)||"fullscreen".equals(key)||"skip".equals(key)||"vision".equals(key)||"mute_ads".equals(key)||"black_ad_screen".equals(key))applyControl();
         else if("ota_request".equals(key)&&notification!=null)notification.check();
-        else if("manual_mode_request".equals(key)&&prefs!=null){fullscreen.load(prefs.getString(MODE_KEY,"unknown"));clearTransient();lastManualToggle=SystemClock.uptimeMillis();schedule(80);}
+        else if("manual_mode_request".equals(key)&&prefs!=null){if("normal".equals(prefs.getString(MODE_KEY,"unknown")))fullscreen.manualExit(SystemClock.elapsedRealtime());else fullscreen.manualEnter();clearTransient();lastManualToggle=SystemClock.uptimeMillis();schedule(80);}
     };
     private VisionEngine vision;
     private AdAudio adAudio;
     private AdCurtain curtain;
-    private long lastVision=-1;
+    private long lastVision=-1,playerAdSince=-1;
     private boolean visionAllowed;
     private int visionWindow=-1;
     private long lastSkip=-1,lastRestore=-1,lastYouTube=-1;
@@ -144,7 +144,7 @@ public class SkipService extends AccessibilityService {
         curtain=new AdCurtain(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
-        Diagnostics.add(this,"Servizio connesso (0.9.1)");
+        Diagnostics.add(this,"Servizio connesso (0.9.2)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -237,7 +237,7 @@ public class SkipService extends AccessibilityService {
                             boolean adTransition=lastAdEvidence>=0&&SystemClock.elapsedRealtime()-lastAdEvidence<4000;
                             if(adTransition&&!physicalTouch&&!exit&&!cachedTarget){
                                 Diagnostics.add(this,"Fullscreen | transizione annuncio: preferenza conservata");
-                            }else{fullscreen.manualExit(now);saveMode();Diagnostics.add(this,"Input utente: schermo normale, ripristino annullato");}
+                            }else{fullscreen.manualExit(SystemClock.elapsedRealtime());saveMode();Diagnostics.add(this,"Input utente: schermo normale, ripristino annullato");}
                         }
                         else if(direction>0){fullscreen.manualEnter();saveMode();Diagnostics.add(this,"Input utente: schermo intero");}
                     }else Diagnostics.add(this,"Conferma azione fullscreen automatica");
@@ -248,7 +248,7 @@ public class SkipService extends AccessibilityService {
         }
         schedule(80);
     }
-    private void clearTransient(){touchActive=false;lastUserTouch=-1;toggleAt=-1;toggleDirection=0;toggleBounds=null;observedChangeAt=-1;previousObservedAt=-1;normalSince=-1;skipFailures=0;restoreTap=false;forceTap=false;autoClickPending=false;observedAt=-1;observedFull=false;observedNormal=false;visionAllowed=false;visionWindow=-1;visionPlayer=null;blockedSkip=null;lastReveal=-1;lastAdEvidence=-1;if(vision!=null)vision.reset();}
+    private void clearTransient(){touchActive=false;lastUserTouch=-1;toggleAt=-1;toggleDirection=0;toggleBounds=null;observedChangeAt=-1;previousObservedAt=-1;normalSince=-1;skipFailures=0;restoreTap=false;forceTap=false;autoClickPending=false;observedAt=-1;observedFull=false;observedNormal=false;visionAllowed=false;visionWindow=-1;visionPlayer=null;blockedSkip=null;lastReveal=-1;lastAdEvidence=-1;playerAdSince=-1;if(vision!=null)vision.reset();}
     private void reset(){fullscreen.reset();clearTransient();}
     private void suspendFullscreen(boolean enabled){
         if(enabled)fullscreen.suspend();else fullscreen.reset();
@@ -487,7 +487,8 @@ public class SkipService extends AccessibilityService {
                     if(AdCurtainPolicy.parse(id(n),label(n.getText()))!=null&&playerAncestor(n)){playerAd=true;break;}
                 }
             }
-            if(playerAd)lastAdEvidence=now;
+            if(playerAd){if(playerAdSince<0||lastAdEvidence<0||now-lastAdEvidence>1200)playerAdSince=now;lastAdEvidence=now;}
+            else if(lastAdEvidence<0||now-lastAdEvidence>1200)playerAdSince=-1;
             boolean recentAd=lastAdEvidence>=0&&now-lastAdEvidence<=3500;
             if(enter==null&&!exit&&small&&toggleNode!=null&&inside(geometry,bounds(toggleNode)))enter=toggleNode;
             int best=0;
@@ -504,7 +505,9 @@ public class SkipService extends AccessibilityService {
                 if(score>best){best=score;skip=n;}
             }
             boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
-            fullscreen.observe(fullEnabled,fullNow,enter!=null,playerAd,now);
+            String priorMode=fullscreen.mode();
+            fullscreen.observe(fullEnabled,fullNow,enter!=null,ad||playerAd||recentAd,now);
+            if(!priorMode.equals(fullscreen.mode()))Diagnostics.add(this,"Fullscreen | modalità sincronizzata: "+fullscreen.mode());
             if(fullNow&&fullEnabled&&!fullscreen.resumePending())wakeRecovery=false;
             if(fullEnabled&&fullscreen.wanted()&&(playerAd||small&&!fullNow))fullscreen.adSeen(now);
             if(fullEnabled)saveMode();
@@ -539,12 +542,18 @@ public class SkipService extends AccessibilityService {
             visionAllowed=allowed&&(skip==null||skipFailures>=2)&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
             if(skip==null){forceTap=false;skipFailures=0;}
-            if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=800)&&(lastSkip<0||now-lastSkip>750)){
+            // Legacy screenshots include the black curtain. Native recognition
+            // gets priority: avoid repeatedly exposing the ad before skip is due.
+            boolean legacyCurtain=blackEnabled&&android.os.Build.VERSION.SDK_INT<34&&playerAdSince>=0;
+            boolean nativeGrace=legacyCurtain&&skipFailures<2&&
+                (now-playerAdSince<7000||(adTimer!=null&&adTimer.skip&&adTimer.seconds>0));
+            long visionInterval=legacyCurtain?2400:800;
+            if(visionAllowed&&!nativeGrace&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=visionInterval)&&(lastSkip<0||now-lastSkip>750)){
                 lastVision=now;
                 if(vision==null)vision=new VisionEngine(this);
                 vision.capture(visionWindow,ad||playerAd||recentAd,visionPlayer);
             }else if(!visionAllowed&&vision!=null)vision.reset();
-            boolean waitingVision=visionAllowed&&skipFailures>=2&&lastSkip>=0&&now-lastSkip<3600;
+            boolean waitingVision=visionAllowed&&!nativeGrace&&skipFailures>=2&&lastSkip>=0&&now-lastSkip<(legacyCurtain?5500:3600);
             if(allowed&&skip!=null&&!waitingVision&&!gestureRunning&&!userBusy()&&(lastSkip<0||now-lastSkip>650)){
                 if(!skip.refresh()||!skip.isVisibleToUser()||!skip.isEnabled()){skipFailures=Math.min(skipFailures+1, 3);Diagnostics.add(this,"Salta | nodo cambiato: nuovo tentativo OCR");schedule(200);return;}
                 skipFailures++;

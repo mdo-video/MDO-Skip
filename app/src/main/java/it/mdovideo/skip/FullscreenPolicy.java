@@ -7,6 +7,8 @@ final class FullscreenPolicy {
     private String mode="unknown";
     private boolean pending,away,normalVisible,normalConfirmed;
     private int attempts;
+    private long stableFullSince=-1,manualNormalUntil=-1;
+    private boolean manualNormalAwaitingObservation;
     private long retryAt=-1,hiddenSince=-1;
     private boolean resumePending;
     private int resumeAttempts;
@@ -27,10 +29,10 @@ final class FullscreenPolicy {
     boolean pending(){return pending;}
     boolean shouldRestore(){return wanted()&&pending&&!away&&normalVisible&&attempts<MAX_ATTEMPTS;}
     void load(String saved){reset();if("full".equals(saved)||"normal".equals(saved))mode=saved;}
-    void reset(){cancelResume();mode="unknown";pending=false;away=false;normalVisible=false;normalConfirmed=false;attempts=0;retryAt=-1;hiddenSince=-1;}
-    void manualExit(long now){reset();mode="normal";}
+    void reset(){cancelResume();mode="unknown";pending=false;away=false;normalVisible=false;normalConfirmed=false;attempts=0;retryAt=-1;hiddenSince=-1;stableFullSince=-1;manualNormalUntil=-1;manualNormalAwaitingObservation=false;}
+    void manualExit(long now){reset();mode="normal";manualNormalUntil=now+4000;manualNormalAwaitingObservation=true;}
     void manualEnter(){reset();mode="full";}
-    void suspend(){away=true;if(wanted())pending=true;normalVisible=false;hiddenSince=-1;attempts=0;retryAt=-1;}
+    void suspend(){stableFullSince=-1;away=true;if(wanted())pending=true;normalVisible=false;hiddenSince=-1;attempts=0;retryAt=-1;}
     void attempt(){if(shouldRestore())attempts++;}
     void adSeen(long now){if(wanted())pending=true;}
     boolean shouldReveal(boolean smallPlayer,boolean ad,long now){return wanted()&&!away&&smallPlayer&&!normalVisible&&!ad;}
@@ -52,9 +54,15 @@ final class FullscreenPolicy {
         if(!enabled){reset();return;}
         if(away){away=false;attempts=0;retryAt=-1;normalVisible=false;}
         if("normal".equals(mode)){
-            if(normal&&!full)normalConfirmed=true;
-            // Do not infer a new user choice from automatic state changes.
-            return;
+            if(normal&&!full&&!ad){normalConfirmed=true;manualNormalAwaitingObservation=false;}
+            // Recover a stale normal preference only after sustained actual fullscreen
+            // outside ads, never during a manual exit that has not taken effect.
+            if(!full||normal||ad||now<manualNormalUntil||manualNormalAwaitingObservation){
+                stableFullSince=-1;return;
+            }
+            if(stableFullSince<0)stableFullSince=now;
+            if(now-stableFullSince<2500)return;
+            mode="full";stableFullSince=-1;normalConfirmed=false;
         }
         if(full&&!normal){
             if("unknown".equals(mode))mode="full";

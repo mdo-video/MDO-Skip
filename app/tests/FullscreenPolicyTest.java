@@ -61,6 +61,15 @@ public final class FullscreenPolicyTest {
         p.observe(true,true,false,false,12000400);check(!p.pending()&&p.wanted(),"confirm fullscreen after ad");
         p.manualExit(12000500);p.observe(true,false,false,false,12000600);
         check(!p.shouldReveal(true,false,12000600),"manual small blocks all fullscreen recovery");
+        p.load("normal");p.observe(true,true,false,false,13000000);p.observe(true,true,false,false,13002600);
+        check(p.wanted(),"stale normal reconciles after sustained fullscreen outside ads");
+        p.observe(true,false,true,true,13003000);check(p.shouldRestore(),"ad shrink restores recovered preference");
+        p.manualExit(14000000);p.observe(true,true,false,false,14005000);p.observe(true,true,false,false,14008000);
+        check(!p.wanted(),"unconfirmed explicit exit is not overwritten");
+        p.observe(true,false,true,false,14009000);p.observe(true,true,false,false,14010000);p.observe(true,true,false,false,14012600);
+        check(p.wanted(),"actual new stable full after normal confirmed");
+        p.load("normal");p.observe(true,true,false,true,15000000);p.observe(true,true,false,true,15010000);
+        check(!p.wanted(),"ad fullscreen does not rewrite user choice");
         System.out.println("FullscreenPolicyTest OK");
     }
 }
