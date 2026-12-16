@@ -140,7 +140,7 @@ public class SkipService extends AccessibilityService {
         adAudio=new AdAudio(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
-        Diagnostics.add(this,"Servizio connesso (0.8.5)");
+        Diagnostics.add(this,"Servizio connesso (0.8.6)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();

@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'it.mdovideo.skip'
     compileSdk 35
-    defaultConfig { applicationId 'it.mdovideo.skip'; minSdk 26; targetSdk 35; versionCode 21; versionName '0.8.5' }
+    defaultConfig { applicationId 'it.mdovideo.skip'; minSdk 26; targetSdk 35; versionCode 22; versionName '0.8.6' }
     if (System.getenv('MDO_SIGNING_FILE')) {
         signingConfigs {
             release {

@@ -94,6 +94,14 @@ public class MainActivity extends Activity {
             new FluidDialog(this,"MDO SKIP · PRIVACY","Attiva AI Vision?","Quando YouTube è in primo piano e Salta non è accessibile, MDO Skip può acquisire schermate e riconoscere il testo in memoria con ML Kit. Le immagini non sono conservate né inviate dall’app. Interviene soltanto con un annuncio e relativo pulsante riconosciuti.").action("Attiva",true,()->prefs.edit().putBoolean("vision",true).apply()).action("Annulla",false,()->vision.setChecked(false)).cancelAction(()->vision.setChecked(false)).show();
         });
         add(features,vision,0);add(features,text(supported?"OCR locale, senza chiave API.":"Richiede Android 11 o superiore.",13,muted),2);
+        line(features);
+        addSwitch(features,"MDO AI locale · supporto OCR","Gemma analizza solo brevi etichette dubbie, offline. Richiede AI Vision e autorizzazione in MDO AI. Non rallenta il riconoscimento standard.","shared_ai",false);
+        TextView aiStatus=text("MDO AI: verifica connessione",13,muted);add(features,aiStatus,4);
+        add(features,button("Verifica MDO AI",false,()->{
+            aiStatus.setText("Verifica in corso…");
+            new Thread(()->{String state=SharedMdoAi.status(this);runOnUiThread(()->{if(!isDestroyed())aiStatus.setText(state);});},"mdo-ai-status").start();
+        }),8);
+        add(features,button("Apri MDO AI",false,()->{try{SharedMdoAi.open(this);}catch(Exception e){Toast.makeText(this,"MDO AI non disponibile",Toast.LENGTH_SHORT).show();}}),4);
         LinearLayout tools=card(root);add(tools,bold("Strumenti",19,ink),0);
         add(tools,button("Apri YouTube",true,()->{
             Intent i=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/"));i.setPackage("com.google.android.youtube");

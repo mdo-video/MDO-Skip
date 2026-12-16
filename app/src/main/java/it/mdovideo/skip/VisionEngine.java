@@ -16,6 +16,8 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 final class VisionEngine {
     private final SkipService service;
+    private final SharedMdoAi shared;
+    private String previousLabel="";
     private final TextRecognizer recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
     private boolean busy,closed;
     private int generation;
@@ -23,9 +25,9 @@ final class VisionEngine {
     private int previousWindow=-1;
     private long previousAt;
     private String lastStatus="";
-    VisionEngine(SkipService service){this.service=service;}
-    void reset(){generation++;previous=null;previousWindow=-1;}
-    void close(){closed=true;reset();recognizer.close();}
+    VisionEngine(SkipService service){this.service=service;shared=new SharedMdoAi(service);}
+    void reset(){generation++;previous=null;previousWindow=-1;previousLabel="";shared.reset();}
+    void close(){closed=true;reset();shared.close();recognizer.close();}
     private void report(String text){if(!text.equals(lastStatus)){lastStatus=text;Diagnostics.add(service,"AI Vision | "+text);}}
     private Rect windowBounds(int id){
         java.util.List<AccessibilityWindowInfo> windows=service.getWindows();
@@ -103,23 +105,28 @@ final class VisionEngine {
         }catch(RuntimeException e){busy=false;report("Permesso schermata non disponibile");}
     }
     private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint){
-        Rect button=null;int candidates=0;boolean ad=false;
+        Rect button=null,ambiguous=null;String candidateLabel="",ambiguousLabel="";int candidates=0,ambiguousCount=0;boolean ad=false;
         for(Text.TextBlock block:result.getTextBlocks()){
             for(Text.Line line:block.getLines()){
                 String t=SkipService.label(line.getText());Rect box=line.getBoundingBox();
                 if(SkipService.adText(t)||SkipService.fullSkip(t))ad=true;
                 if(box==null||box.isEmpty())continue;
                 boolean exact=SkipService.shortSkip(t)||SkipService.fullSkip(t);
-                if(!exact)continue;
                 if(box.width()>width*0.60||box.height()>height*0.24||box.centerY()<height*0.025)continue;
-                button=new Rect(box);candidates++;
+                if(exact){button=new Rect(box);candidateLabel=t;candidates++;}
+                else if(SharedMdoAi.eligible(t)){ambiguous=new Rect(box);ambiguousLabel=t;ambiguousCount++;}
             }
+        }
+        // AI may confirm only one bounded OCR candidate in a separately confirmed ad.
+        // Exact OCR never waits for the model. A fresh second OCR image is still required.
+        if(candidates==0&&ambiguousCount==1&&ambiguous!=null&&(ad||adHint)&&shared.confirms(ambiguousLabel)){
+            button=ambiguous;candidateLabel=ambiguousLabel;candidates=1;
         }
         if(!(ad||adHint)||candidates!=1||button==null){previous=null;report(candidates>1?"Più pulsanti possibili: nessun tocco":!(ad||adHint)?"Nessun contesto pubblicitario":"Salta non riconosciuto visivamente");return;}
         button.offset(origin.left,origin.top);
         long now=SystemClock.elapsedRealtime();
-        if(previous==null||previousWindow!=id||now-previousAt>3500||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
-            previous=new Rect(button);previousWindow=id;previousAt=now;report("Salta rilevato: verifica seconda immagine");return;
+        if(previous==null||!candidateLabel.equals(previousLabel)||previousWindow!=id||now-previousAt>3500||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
+            previous=new Rect(button);previousLabel=candidateLabel;previousWindow=id;previousAt=now;report("Salta rilevato: verifica seconda immagine");return;
         }
         Rect current=windowBounds(id);
         if(current==null||!current.equals(window)||!service.visionStillAllowed(id)){reset();return;}
