@@ -64,8 +64,11 @@ public class MainActivity extends Activity {
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
-        add(root,bold("MDO / UTILITIES",12,accent),0);add(root,bold("Skip",42,ink),2);
-        add(root,text("YouTube · Automazione locale",15,muted),2);
+        LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.mdo_skip_brand);mark.setContentDescription("MDO Skip");
+        brand.addView(mark,new LinearLayout.LayoutParams(dp(64),dp(64)));
+        LinearLayout titles=column();LinearLayout.LayoutParams titleParams=new LinearLayout.LayoutParams(0,-2,1);titleParams.leftMargin=dp(12);
+        titles.addView(bold("MDO / UTILITIES",12,accent));titles.addView(bold("Skip",36,ink));titles.addView(text("YouTube · Automazione locale",15,muted));brand.addView(titles,titleParams);add(root,brand,0);
         LinearLayout hero=card(root);
         add(hero,bold("STATO SERVIZIO",12,muted),0);
         status=bold("",24,accent);add(hero,status,8);detail=text("",14,muted);add(hero,detail,4);

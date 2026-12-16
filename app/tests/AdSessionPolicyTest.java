@@ -18,9 +18,12 @@ public final class AdSessionPolicyTest {
         check(p.update(false,false,true,12200),"post-skip clear debounce");
         check(!p.update(false,false,true,13201),"post-skip clear playback ends");
         check(p.update(true,true,false,15000),"new ad");
-        check(!p.update(false,true,false,22000),"bounded fail-open despite ambiguous labels");
-        p.update(true,true,false,23000);p.reset();
-        check(!p.update(false,true,false,23001),"leaving app resets");
+        check(p.update(false,true,false,22000),"survive old seven second cutoff");
+        p.visualEvidence(23000);
+        check(p.update(false,true,false,30000),"OCR renews established session");
+        check(!p.update(false,true,false,38000),"bounded fail-open despite ambiguous labels");
+        p.update(true,true,false,39000);p.reset();
+        check(!p.update(false,true,false,39001),"leaving app resets");
         System.out.println("AdSessionPolicyTest OK");
     }
 }

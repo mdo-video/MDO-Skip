@@ -145,7 +145,7 @@ public class SkipService extends AccessibilityService {
         curtain=new AdCurtain(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
-        Diagnostics.add(this,"Servizio connesso (0.9.3)");
+        Diagnostics.add(this,"Servizio connesso (0.9.4)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -223,8 +223,8 @@ public class SkipService extends AccessibilityService {
                     &&((!control.isEmpty()&&control.equals(autoToggleId))||(!clicked.isEmpty()&&autoBounds!=null&&autoBounds.contains(clicked.centerX(),clicked.centerY())));
                 boolean physicalTouch=lastUserTouch>=0&&eventTime-lastUserTouch>=-200&&eventTime-lastUserTouch<=450&&!gestureRunning;
                 if(toggle&&prefs.getBoolean("fullscreen",true)){
-                    boolean auto=sameAuto;
-                    if(sameAuto||autoIssuedAt<0||now-autoIssuedAt>3000)autoClickPending=false;
+                    boolean auto=sameAuto||(!physicalTouch&&autoIssuedAt>=0&&now-autoIssuedAt<=3000&&eventTime>=autoIssuedAt-100);
+                    if(auto||autoIssuedAt<0||now-autoIssuedAt>3000)autoClickPending=false;
                     if(!auto){
                         boolean recent=observedAt>=0&&Math.abs(eventTime-observedAt)<=8000;
                         boolean fromFull=recent&&observedFull&&!observedNormal;
@@ -235,8 +235,8 @@ public class SkipService extends AccessibilityService {
                         int direction=FullscreenPolicy.userToggle(cachedTarget?toggleDirection:0,fromFull,fromNormal,enter,exit,sourceEnter,sourceExit,fullscreen.wanted());
                         lastManualToggle=now;restoreTap=false;wakeRecovery=false;normalSince=-1;fullscreen.cancelResume();
                         if(direction<0){
-                            boolean adTransition=lastAdEvidence>=0&&SystemClock.elapsedRealtime()-lastAdEvidence<4000;
-                            if(adTransition&&!physicalTouch&&!exit&&!cachedTarget){
+                            boolean adTransition=adSession.active()||lastAdEvidence>=0&&SystemClock.elapsedRealtime()-lastAdEvidence<4000;
+                            if(adTransition&&!physicalTouch){
                                 Diagnostics.add(this,"Fullscreen | transizione annuncio: preferenza conservata");
                             }else{fullscreen.manualExit(SystemClock.elapsedRealtime());saveMode();Diagnostics.add(this,"Input utente: schermo normale, ripristino annullato");}
                         }
@@ -505,7 +505,9 @@ public class SkipService extends AccessibilityService {
                 if(score>0&&(fullSkipNode(n)||shortSkipNode(n)))score+=20;
                 if(score>best){best=score;skip=n;}
             }
-            boolean adPresentation=adSession.update(playerAd,ad||skip!=null,geometry!=null&&fullNow&&nodes.size()>1,now);
+            boolean wasAdSession=adSession.active();
+            boolean adPresentation=adSession.update(playerAd,ad||skip!=null,geometry!=null&&(fullNow||small)&&(playing||enter!=null||exit)&&nodes.size()>1,now);
+            if(wasAdSession!=adPresentation)Diagnostics.add(this,"Sessione annuncio | "+(adPresentation?"iniziata":"terminata: evidenza cessata"));
             boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
             String priorMode=fullscreen.mode();
             fullscreen.observe(fullEnabled,fullNow,enter!=null,ad||playerAd||recentAd,now);
@@ -532,7 +534,7 @@ public class SkipService extends AccessibilityService {
             }
             if(fullNow||!fullscreen.wanted())restoreTap=false;
             if(curtain!=null)curtain.update(blackEnabled,adPresentation,adTimer,skipEnabled&&skip!=null,now);
-            if(lastHeartbeat<0||now-lastHeartbeat>=15000){lastHeartbeat=now;Diagnostics.add(this,"Diagnostica | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
+            if(lastHeartbeat<0||now-lastHeartbeat>=15000){lastHeartbeat=now;Diagnostics.add(this,"Diagnostica | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
             if(adAudio!=null)adAudio.update(muteEnabled||blackEnabled,true,adPresentation,now);
             boolean allowed=skipEnabled;
             report("YT | "+(fullNow?"fullscreen":fullscreen.pending()?"ripristino fullscreen in attesa":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(disattivato)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
@@ -553,7 +555,7 @@ public class SkipService extends AccessibilityService {
             if(visionAllowed&&!nativeGrace&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=visionInterval)&&(lastSkip<0||now-lastSkip>750)){
                 lastVision=now;
                 if(vision==null)vision=new VisionEngine(this);
-                vision.capture(visionWindow,ad||playerAd||recentAd,visionPlayer);
+                vision.capture(visionWindow,ad||playerAd||recentAd||adPresentation,visionPlayer);
             }else if(!visionAllowed&&vision!=null)vision.reset();
             boolean waitingVision=visionAllowed&&!nativeGrace&&skipFailures>=2&&lastSkip>=0&&now-lastSkip<(legacyCurtain?5500:3600);
             if(allowed&&skip!=null&&!waitingVision&&!gestureRunning&&!userBusy()&&(lastSkip<0||now-lastSkip>650)){
@@ -623,6 +625,11 @@ public class SkipService extends AccessibilityService {
         AccessibilityNodeInfo r=youtubeActiveRoot();if(r==null)return false;
         try{return YT.contentEquals(r.getPackageName()==null?"":r.getPackageName())&&r.getWindowId()==window;}
         finally{r.recycle();}
+    }
+    void visionAdEvidence(int window){
+        if(!visionStillAllowed(window)||!adSession.active())return;
+        adSession.visualEvidence(SystemClock.elapsedRealtime());
+        schedule(80);
     }
     boolean visionTap(int window,Rect bounds){
         if(!visionStillAllowed(window))return false;
