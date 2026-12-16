@@ -41,7 +41,8 @@ public class SkipService extends AccessibilityService {
     private static final Set<String> AD_IDS=set("ad_badge","ad_label","ad_countdown","ad_duration_remaining","ad_info_button","ad_progress","ad_progress_bar","ad_action_button","ad_cta_button");
     private static final Set<String> AD_LABELS=set("ad","ads","annuncio","annunci","pubblicità","sponsored","sponsorizzato");
     private final Handler h=new Handler(Looper.getMainLooper());
-    private final Runnable scanTask=()->{
+    private final Runnable scanTask=this::runScan;
+    private void runScan(){
         scheduled=false;
         if(!running()||!connected)return;
         try{scan();}
@@ -54,7 +55,7 @@ public class SkipService extends AccessibilityService {
             // Keep a low-rate watchdog even if Android omits accessibility events.
             if(running()&&connected&&!scheduled)schedule(2000);
         }
-    };
+    }
     private boolean scheduled,gestureRunning,forceTap,restoreTap;
     private long scheduledAt=-1;
     private long lastAdAction=-1;
