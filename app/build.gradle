@@ -23,7 +23,7 @@ dependencies { implementation 'com.google.mlkit:text-recognition:16.0.1' }
 // Keep launcher bitmaps synchronized with the single vector brand.
 tasks.register('generateLauncherBitmaps', Exec) {
     workingDir rootProject.projectDir
-    commandLine (org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'python' : 'python3'), 'tools/generate_launcher.py'
+    commandLine([System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT).contains('windows') ? 'python' : 'python3', 'tools/generate_launcher.py'])
     inputs.file('src/main/res/drawable/mdo_skip_brand.xml')
     inputs.file(rootProject.file('tools/generate_launcher.py'))
     outputs.files(['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi'].collectMany { density -> ['mdo_skip_dock','mdo_skip_dock_round'].collect { icon -> file("src/main/res/mipmap-${density}/${icon}.png") } })
