@@ -145,7 +145,7 @@ public class SkipService extends AccessibilityService {
         curtain=new AdCurtain(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
-        Diagnostics.add(this,"Servizio connesso (0.9.4)");
+        Diagnostics.add(this,"Servizio connesso (0.9.5)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -506,8 +506,11 @@ public class SkipService extends AccessibilityService {
                 if(score>best){best=score;skip=n;}
             }
             boolean wasAdSession=adSession.active();
-            boolean adPresentation=adSession.update(playerAd,ad||skip!=null,geometry!=null&&(fullNow||small)&&(playing||enter!=null||exit)&&nodes.size()>1,now);
-            if(wasAdSession!=adPresentation)Diagnostics.add(this,"Sessione annuncio | "+(adPresentation?"iniziata":"terminata: evidenza cessata"));
+            boolean adPresentation=adSession.update(playerAd,ad||skip!=null,geometry!=null&&(fullNow||small)&&nodes.size()>1,now);
+            if(wasAdSession!=adPresentation){
+                Diagnostics.add(this,"Sessione annuncio | "+(adPresentation?"iniziata":"terminata: evidenza cessata"));
+                if(!adPresentation){if(curtain!=null)curtain.stop();if(adAudio!=null)adAudio.stop();if(vision!=null)vision.reset();}
+            }
             boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
             String priorMode=fullscreen.mode();
             fullscreen.observe(fullEnabled,fullNow,enter!=null,ad||playerAd||recentAd,now);
@@ -561,12 +564,13 @@ public class SkipService extends AccessibilityService {
             if(allowed&&skip!=null&&!waitingVision&&!gestureRunning&&!userBusy()&&(lastSkip<0||now-lastSkip>650)){
                 if(!skip.refresh()||!skip.isVisibleToUser()||!skip.isEnabled()){skipFailures=Math.min(skipFailures+1, 3);Diagnostics.add(this,"Salta | nodo cambiato: nuovo tentativo OCR");schedule(200);return;}
                 skipFailures++;
-                lastSkip=now;lastAdAction=now;adSession.action(now);
+                lastSkip=now;lastAdAction=now;
                 if(fullEnabled)fullscreen.adSeen(now);
                 boolean clicked=!forceTap&&actionClick(skip);
-                if(clicked){forceTap=true;Diagnostics.add(this,"ACTION_CLICK accettato: "+(skipId(id(skip))?id(skip):"testo Salta"));}
+                if(clicked){adSession.action(now);forceTap=true;Diagnostics.add(this,"ACTION_CLICK accettato: "+(skipId(id(skip))?id(skip):"testo Salta"));}
                 else{
                     boolean sent=tap(skip);
+                    if(sent)adSession.action(now);
                     forceTap=false;
                     Diagnostics.add(this,sent?"Tocco sul pulsante Salta inviato":"Salta: azione non riuscita");
                 }
