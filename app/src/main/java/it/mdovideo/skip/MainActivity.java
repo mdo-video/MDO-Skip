@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
         add(features,button("Modalità video memorizzata",false,()->new FluidDialog(this,"MDO SKIP","La tua scelta ha priorità","Usa questo comando se YouTube non comunica il gesto di entrata o uscita dal fullscreen. La modalità scelta resta memorizzata.").action("Schermo normale",true,()->prefs.edit().putString("preferred_player_mode","normal").putLong("manual_mode_request",System.nanoTime()).apply()).action("Schermo intero",false,()->prefs.edit().putString("preferred_player_mode","full").putLong("manual_mode_request",System.nanoTime()).apply()).action("Annulla",false,null).show()),6);line(features);
         addSwitch(features,"Riprendi dopo lo sblocco","Riprende il video soltanto se era in riproduzione prima del blocco.","resume_after_screen_off",true);line(features);
         addSwitch(features,"Silenzia pubblicità","Può influire sul volume multimediale condiviso; lo ripristina al termine.","mute_ads",false);line(features);
+        addSwitch(features,"Schermo nero durante gli annunci","Oscura YouTube e silenzia il volume multimediale. Timer solo se leggibile; Salta e fullscreen restano attivi. Su Android 11–13 l’OCR può mostrare brevemente l’annuncio.","black_ad_screen",false);line(features);
         Switch vision=toggle("AI Vision · riconoscimento visivo");
         boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
         vision.setOnCheckedChangeListener((b1,checked)->{

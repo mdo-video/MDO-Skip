@@ -47,12 +47,15 @@ final class VisionEngine {
         Rect bounds=windowBounds(id);
         if(bounds==null||bounds.isEmpty()){report("Finestra YouTube non disponibile");return;}
         busy=true;final int epoch=generation;
+        final int token=Build.VERSION.SDK_INT<34?service.beginLegacyCurtainCapture():0;
         AccessibilityService.TakeScreenshotCallback callback=new AccessibilityService.TakeScreenshotCallback(){
             @Override public void onFailure(int code){
+                service.endLegacyCurtainCapture(token);
                 busy=false;if(closed||epoch!=generation)return;
                 previous=null;report("Schermata non disponibile (codice "+code+")");
             }
             @Override public void onSuccess(AccessibilityService.ScreenshotResult result){
+                service.endLegacyCurtainCapture(token);
                 HardwareBuffer buffer=result.getHardwareBuffer();
                 Bitmap hardware=null,copy=null;
                 try{
@@ -99,10 +102,15 @@ final class VisionEngine {
                 finally{if(copy!=null)copy.recycle();if(hardware!=null)hardware.recycle();buffer.close();}
             }
         };
-        try{
-            if(Build.VERSION.SDK_INT>=34)service.takeScreenshotOfWindow(id,service.getMainExecutor(),callback);
-            else service.takeScreenshot(Display.DEFAULT_DISPLAY,service.getMainExecutor(),callback);
-        }catch(RuntimeException e){busy=false;report("Permesso schermata non disponibile");}
+        Runnable request=()->{
+            if(closed||epoch!=generation||!service.visionStillAllowed(id)){service.endLegacyCurtainCapture(token);busy=false;return;}
+            try{
+                if(Build.VERSION.SDK_INT>=34)service.takeScreenshotOfWindow(id,service.getMainExecutor(),callback);
+                else service.takeScreenshot(Display.DEFAULT_DISPLAY,service.getMainExecutor(),callback);
+            }catch(RuntimeException e){service.endLegacyCurtainCapture(token);busy=false;report("Permesso schermata non disponibile");}
+        };
+        if(token!=0)new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(request,120);
+        else request.run();
     }
     private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint){
         Rect button=null,ambiguous=null;String candidateLabel="",ambiguousLabel="";int candidates=0,ambiguousCount=0;boolean ad=false;
