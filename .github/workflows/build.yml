@@ -39,6 +39,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdCurtainPolicy.java app/tests/AdCurtainPolicyTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.AdCurtainPolicyTest
+      - name: Test ad transition policy
+        run: |
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdSessionPolicy.java app/tests/AdSessionPolicyTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.AdSessionPolicyTest
       - name: Prepare permanent signing key
         env:
           SIGNING_JSON: ${{ secrets.MDO_SKIP_SIGNING }}
