@@ -88,6 +88,11 @@ jobs:
           test -s "$apk"
           cp "$apk" dist/MDO-Skip.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/MDO-Skip.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/MDO-Skip.apk | grep -E "application-icon|launchable-activity|application:"
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "app/src/main/res/mipmap-$density/mdo_skip_dock.png"
+            test -s "app/src/main/res/mipmap-$density/mdo_skip_dock_round.png"
+          done
           python3 - <<'PY'
           import re, pathlib, hashlib, json
           gradle=pathlib.Path('app/build.gradle').read_text()
