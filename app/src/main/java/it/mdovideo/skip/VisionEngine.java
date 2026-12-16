@@ -28,12 +28,17 @@ final class VisionEngine {
     void close(){closed=true;reset();recognizer.close();}
     private void report(String text){if(!text.equals(lastStatus)){lastStatus=text;Diagnostics.add(service,"AI Vision | "+text);}}
     private Rect windowBounds(int id){
-        for(AccessibilityWindowInfo w:service.getWindows()){
-            try{if(w.getId()==id&&w.isActive()&&w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION){
-                Rect b=new Rect();w.getBoundsInScreen(b);return b;
-            }}finally{w.recycle();}
-        }
-        return null;
+        java.util.List<AccessibilityWindowInfo> windows=service.getWindows();
+        Rect found=null;
+        try{
+            for(AccessibilityWindowInfo w:windows){
+                if(w.getId()==id&&w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION){
+                    Rect b=new Rect();w.getBoundsInScreen(b);found=b;break;
+                }
+            }
+        }finally{for(AccessibilityWindowInfo w:windows)w.recycle();}
+        // Caller independently verifies active YouTube root and window ID.
+        return found;
     }
     void capture(int id,boolean adHint,Rect playerHint){
         if(Build.VERSION.SDK_INT<30||busy||closed||!service.visionStillAllowed(id))return;
@@ -85,7 +90,7 @@ final class VisionEngine {
                       .addOnSuccessListener(service.getMainExecutor(),text->{
                           if(!closed&&epoch==generation&&service.visionStillAllowed(id))analyze(text,id,origin,bounds,image.getWidth(),image.getHeight(),adHint);
                       })
-                      .addOnFailureListener(service.getMainExecutor(),e->{if(!closed&&epoch==generation)report("Errore riconoscimento locale");})
+                      .addOnFailureListener(service.getMainExecutor(),e->{if(!closed&&epoch==generation)report("Errore riconoscimento locale: "+e.getClass().getSimpleName());})
                       .addOnCompleteListener(service.getMainExecutor(),task->{image.recycle();busy=false;});
                     copy=null;
                 }catch(RuntimeException e){busy=false;report("Impossibile elaborare schermata");}
