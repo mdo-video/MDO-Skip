@@ -41,7 +41,20 @@ public class SkipService extends AccessibilityService {
     private static final Set<String> AD_IDS=set("ad_badge","ad_label","ad_countdown","ad_duration_remaining","ad_info_button","ad_progress","ad_progress_bar","ad_action_button","ad_cta_button");
     private static final Set<String> AD_LABELS=set("ad","ads","annuncio","annunci","pubblicità","sponsored","sponsorizzato");
     private final Handler h=new Handler(Looper.getMainLooper());
-    private final Runnable scanTask=()->{scheduled=false;scan();};
+    private final Runnable scanTask=()->{
+        scheduled=false;
+        if(!running()||!connected)return;
+        try{scan();}
+        catch(RuntimeException e){
+            report("Scansione interrotta: "+e.getClass().getSimpleName()+" | nuovo tentativo");
+            gestureRunning=false;
+            visionAllowed=false;
+            if(vision!=null)vision.reset();
+        }finally{
+            // Keep a low-rate watchdog even if Android omits accessibility events.
+            if(running()&&connected&&!scheduled)schedule(2000);
+        }
+    };
     private boolean scheduled,gestureRunning,forceTap,restoreTap;
     private long scheduledAt=-1;
     private long lastAdAction=-1;
@@ -51,7 +64,7 @@ public class SkipService extends AccessibilityService {
     private SkipNotification notification;
     static boolean connected;
     private final SharedPreferences.OnSharedPreferenceChangeListener controlListener=(preferences,key)->{
-        if("run_state".equals(key)||"notification_refresh".equals(key)||"notification_native".equals(key)||"fullscreen".equals(key))applyControl();
+        if("run_state".equals(key)||"notification_refresh".equals(key)||"notification_native".equals(key)||"fullscreen".equals(key)||"skip".equals(key)||"vision".equals(key)||"mute_ads".equals(key))applyControl();
         else if("ota_request".equals(key)&&notification!=null)notification.check();
         else if("manual_mode_request".equals(key)&&prefs!=null){fullscreen.load(prefs.getString(MODE_KEY,"unknown"));clearTransient();lastManualToggle=SystemClock.uptimeMillis();schedule(80);}
     };
@@ -126,7 +139,7 @@ public class SkipService extends AccessibilityService {
         adAudio=new AdAudio(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
-        Diagnostics.add(this,"Servizio connesso (0.8.4)");
+        Diagnostics.add(this,"Servizio connesso (0.8.5)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -153,7 +166,7 @@ public class SkipService extends AccessibilityService {
         if(notification!=null){notification.close();notification=null;}
     }
     private void schedule(long ms){
-        if(!running())return;
+        if(!running()||!connected)return;
         long due=SystemClock.uptimeMillis()+ms;
         if(scheduled&&scheduledAt<=due)return;
         if(scheduled)h.removeCallbacks(scanTask);
@@ -461,10 +474,10 @@ public class SkipService extends AccessibilityService {
             if(adAudio!=null)adAudio.update(muteEnabled,true,playerAd,now);
             boolean allowed=skipEnabled;
             report("YT | "+(fullNow?"fullscreen":fullscreen.pending()?"ripristino fullscreen in attesa":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(disattivato)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
-            Rect nextVisionPlayer=geometry==null?null:new Rect(geometry);
+            Rect nextVisionPlayer=null;
             // Ads can render the skip control alongside the video; OCR checks the current window when ad context is known.
-            if(ad||playerAd||recentAd||(fullscreen.wanted()&&small))nextVisionPlayer=null;
-            if(vision!=null&&(!java.util.Objects.equals(visionPlayer,nextVisionPlayer)||visionWindow!=root.getWindowId()))vision.reset();
+            // Full active YouTube window: the skip button can be outside the video surface.
+            if(vision!=null&&visionWindow!=root.getWindowId())vision.reset();
             visionPlayer=nextVisionPlayer;blockedSkip=disabledBounds;
             visionAllowed=allowed&&(skip==null||skipFailures>=2)&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
@@ -476,7 +489,7 @@ public class SkipService extends AccessibilityService {
             }else if(!visionAllowed&&vision!=null)vision.reset();
             boolean waitingVision=visionAllowed&&skipFailures>=2&&lastSkip>=0&&now-lastSkip<3600;
             if(allowed&&skip!=null&&!waitingVision&&!gestureRunning&&!userBusy()&&(lastSkip<0||now-lastSkip>650)){
-                if(!skip.refresh()||!skip.isVisibleToUser()||!skip.isEnabled()){schedule(120);return;}
+                if(!skip.refresh()||!skip.isVisibleToUser()||!skip.isEnabled()){skipFailures=Math.min(skipFailures+1, 3);schedule(200);return;}
                 skipFailures++;
                 lastSkip=now;lastAdAction=now;
                 if(fullEnabled)fullscreen.adSeen(now);
@@ -552,7 +565,7 @@ public class SkipService extends AccessibilityService {
         if(sent&&prefs.getBoolean("fullscreen",true))fullscreen.adSeen(now);
         return sent;
     }
-    @Override public void onInterrupt(){if(adAudio!=null)adAudio.stop();h.removeCallbacks(scanTask);scheduled=false;suspendFullscreen(prefs!=null&&prefs.getBoolean("fullscreen",true));}
+    @Override public void onInterrupt(){if(adAudio!=null)adAudio.stop();h.removeCallbacks(scanTask);scheduled=false;suspendFullscreen(prefs!=null&&prefs.getBoolean("fullscreen",true));if(running()&&connected)schedule(1000);}
     @Override public boolean onUnbind(android.content.Intent intent){closeControl();if(adAudio!=null)adAudio.stop();h.removeCallbacks(scanTask);scheduled=false;reset();return super.onUnbind(intent);}
     @Override public void onDestroy(){closeControl();if(adAudio!=null)adAudio.stop();visionAllowed=false;if(vision!=null)vision.close();h.removeCallbacksAndMessages(null);super.onDestroy();}
 }
