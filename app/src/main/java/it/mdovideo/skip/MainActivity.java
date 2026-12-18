@@ -2,7 +2,6 @@ package it.mdovideo.skip;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -15,7 +14,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -23,12 +21,12 @@ import android.widget.*;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
-    private TextView status,detail,notificationStatus;
-    private Button run,stop,permission,notifications;
+    private TextView status,detail,notificationStatus,protectionStatus;
+    private Button run,stop,permission,notifications,recover;
     private Updater updater;
     private int bg,surface,outline,ink,muted,accent,accentInk;
     private boolean light;
-    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,key)->{if("run_state".equals(key)||"service_connection".equals(key)||"notification_status".equals(key))refreshState();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,key)->{if("run_state".equals(key)||"service_connection".equals(key)||"notification_status".equals(key)||"keeper_connection".equals(key))refreshState();};
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private void palette(){
         light=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)!=Configuration.UI_MODE_NIGHT_YES;
@@ -83,6 +81,19 @@ public class MainActivity extends Activity {
         notifications=button("Impostazioni notifiche",false,this::askNotifications);add(hero,notifications,8);
         notificationStatus=text("",13,muted);add(hero,notificationStatus,10);
         add(hero,button("Ripubblica notifica",false,()->{if(!SkipService.connected){openAccessibility();return;}if(!notificationsEnabled()){askNotifications();return;}prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}),8);
+        protectionStatus=text("",13,muted);add(hero,protectionStatus,8);
+        recover=button("Ripristina automazione",false,()->{
+            if(!accessEnabled()||!SkipService.connected){openAccessibility();return;}
+            if(!ControlReceiver.RUNNING.equals(ControlReceiver.state(prefs)))return;
+            SkipKeeperService.request(this,prefs);
+            prefs.edit().putLong("recover_request",System.nanoTime()).apply();
+            Toast.makeText(this,"Ripristino scansione richiesto",Toast.LENGTH_SHORT).show();
+        });add(hero,recover,8);
+        add(hero,button("Gestione batteria",false,()->{
+            try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+            catch(RuntimeException e){Toast.makeText(this,"Apri le impostazioni di MDO Skip",Toast.LENGTH_SHORT).show();}
+        }),8);
+        add(hero,text("Su Xiaomi/HyperOS: in Batteria scegli Nessuna restrizione e, se presente, abilita l'avvio automatico in background.",13,muted),4);
         addSwitch(hero,"Notifica standard","Alternativa se HyperOS non mostra la vista compatta. I comandi possono richiedere l’espansione.","notification_native",false);
         LinearLayout features=card(root);add(features,bold("Automazione",19,ink),0);
         addSwitch(features,"Salta annunci","Salta quando il pulsante è disponibile, anche in verticale.","skip",true);line(features);
@@ -132,12 +143,7 @@ public class MainActivity extends Activity {
         Switch s=toggle(title);s.setChecked(prefs.getBoolean(key,def));s.setOnCheckedChangeListener((b,v)->prefs.edit().putBoolean(key,v).apply());add(parent,s,4);add(parent,text(description,13,muted),0);
     }
     private void openAccessibility(){startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-    private boolean accessEnabled(){
-        String enabled=Settings.Secure.getString(getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        ComponentName target=new ComponentName(this,SkipService.class);
-        if(enabled!=null){TextUtils.SimpleStringSplitter splitter=new TextUtils.SimpleStringSplitter(':');splitter.setString(enabled);while(splitter.hasNext())if(target.equals(ComponentName.unflattenFromString(splitter.next())))return true;}
-        return false;
-    }
+    private boolean accessEnabled(){return SkipKeeperService.accessEnabled(this);}
     private boolean notificationsEnabled(){return SkipNotification.channelEnabled(this);}
     private void openChannel(){startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,SkipNotification.CHANNEL));}
     private void askNotifications(){
@@ -150,10 +156,16 @@ public class MainActivity extends Activity {
     private void refreshState(){
         if(status==null||run==null)return;
         boolean access=accessEnabled();boolean bound=SkipService.connected;String mode=ControlReceiver.state(prefs);boolean active=access&&bound&&ControlReceiver.RUNNING.equals(mode),paused=access&&bound&&ControlReceiver.PAUSED.equals(mode);
-        status.setText(active?"●  Attivo":paused?"●  In pausa":"○  Interrotto");status.setTextColor(active?accent:muted);
-        detail.setText(!access?"Abilita il servizio di accessibilità per iniziare.":!bound?"Accessibilità abilitata ma servizio non collegato. Riattivalo nelle impostazioni.":active?"Salto e fullscreen pronti secondo le impostazioni.":paused?"Automazione sospesa. Riprendi quando vuoi.":"Automazione ferma. Le impostazioni restano salvate.");
-        run.setText(!access||!bound?"Attiva":active?"Pausa":paused?"Riprendi":"Avvia");stop.setEnabled(access&&(active||paused));stop.setAlpha(stop.isEnabled()?1f:.45f);
+        status.setText(active?"●  Attivo":paused?"●  In pausa":access&&!bound&&!ControlReceiver.STOPPED.equals(mode)?"○  Non collegato":"○  Interrotto");status.setTextColor(active?accent:muted);
+        detail.setText(!access?"Abilita il servizio di accessibilità per iniziare.":!bound?"Accessibilità abilitata, ma Android non ha collegato il servizio. Apri le impostazioni se non si ripristina.":active?"Salto e fullscreen pronti secondo le impostazioni.":paused?"Automazione sospesa. Riprendi quando vuoi.":"Automazione ferma. Le impostazioni restano salvate.");
+        run.setText(!access||!bound?"Attiva":active?"Pausa":paused?"Riprendi":"Avvia");stop.setEnabled(access&&!ControlReceiver.STOPPED.equals(mode));stop.setAlpha(stop.isEnabled()?1f:.45f);
         permission.setVisibility(access&&bound?View.GONE:View.VISIBLE);notifications.setVisibility(notificationsEnabled()?View.GONE:View.VISIBLE);
+        if(recover!=null)recover.setVisibility(active?View.VISIBLE:View.GONE);
+        if(protectionStatus!=null){
+            android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
+            String battery=pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName())?"Esente dall'ottimizzazione Android":"Ottimizzazione batteria Android attiva";
+            protectionStatus.setText((SkipKeeperService.active?"Protezione in primo piano: attiva":"Protezione in primo piano: non attiva")+" · "+battery);
+        }
         if(notificationStatus!=null)notificationStatus.setText(!bound?"Notifica: servizio non collegato":!notificationsEnabled()?"Notifica: permesso o canale disattivato":ControlReceiver.STOPPED.equals(mode)?"Notifica: servizio interrotto":SkipNotification.posted(this)?"Notifica: pubblicata da Android":prefs.getString("notification_status","Notifica: in attesa di pubblicazione"));
     }
     private void showLogs(){
@@ -165,7 +177,8 @@ public class MainActivity extends Activity {
         }).action("Svuota",false,()->new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Svuotare il registro?","Verranno rimossi tutti gli eventi locali.").action("Svuota registro",true,()->Diagnostics.clear(this)).action("Annulla",false,null).show()).action("Chiudi",false,null).show();
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(ControlReceiver.INSTALL.equals(i.getAction())&&updater!=null){i.setAction(null);updater.checkAndDownload();}}
-    @Override protected void onResume(){super.onResume();refreshState();if(updater!=null)updater.onResume();if(prefs!=null)prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}
+    @Override protected void onResume(){super.onResume();refreshState();if(updater!=null)updater.onResume();if(prefs!=null){SkipKeeperService.request(this,prefs);prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);refreshState();if(prefs!=null)prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}
     @Override protected void onDestroy(){if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(listener);super.onDestroy();}
 }
+

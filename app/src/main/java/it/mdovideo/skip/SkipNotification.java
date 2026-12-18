@@ -78,7 +78,7 @@ final class SkipNotification {
         v.setContentDescription(R.id.n_update,available!=null?"Installa aggiornamento "+available:"Cerca aggiornamenti OTA");
         return v;
     }
-    private Notification build(boolean paused,boolean standard){
+    Notification build(boolean paused,boolean standard){
         String summary=busy?"Ricerca aggiornamenti…":available!=null?"Aggiornamento v"+available+" disponibile":!status.isEmpty()?status:paused?"In pausa · tocca Riprendi":"Attivo · automazione in background";
         Notification.Builder b=new Notification.Builder(context,CHANNEL)
             .setSmallIcon(R.drawable.ic_skip_notification)
@@ -129,5 +129,7 @@ final class SkipNotification {
             main.post(()->{if(closed)return;busy=false;available=result;status=detail;render();});
         });
     }
-    void close(){closed=true;worker.shutdownNow();manager.cancel(ID);}
+    void connectionStatus(String message){status=message;}
+    void close(){closed=true;worker.shutdownNow();main.removeCallbacksAndMessages(null);if(!SkipKeeperService.active)manager.cancel(ID);}
 }
+

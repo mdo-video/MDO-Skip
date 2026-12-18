@@ -43,19 +43,60 @@ public class SkipService extends AccessibilityService {
     private static final Set<String> AD_LABELS=set("ad","ads","annuncio","annunci","pubblicità","sponsored","sponsorizzato");
     private final Handler h=new Handler(Looper.getMainLooper());
     private final Runnable scanTask=this::runScan;
-    private void runScan(){
-        scheduled=false;
+    private final Runnable healthTask=this::watchdog;
+    private long lastScan=-1,gestureSince=-1;
+    private int gestureGeneration;
+    private boolean screenWasReady;
+    private void cancelScan(){h.removeCallbacks(scanTask);scheduled=false;scheduledAt=-1;}
+    private void clearGesture(){gestureGeneration++;gestureRunning=false;gestureSince=-1;}
+    private void startHealth(){
+        h.removeCallbacks(healthTask);
+        if(running()&&connected)h.postDelayed(healthTask,ServiceHealthPolicy.CHECK_MS);
+    }
+    private void watchdog(){
         if(!running()||!connected)return;
+        try{
+            refreshScreenState();
+            long now=SystemClock.uptimeMillis();
+            if(ServiceHealthPolicy.gestureExpired(gestureRunning,gestureSince,now)){
+                clearGesture();
+                Diagnostics.add(this,"Ripristino automatico: callback gesto scaduta");
+            }
+            if(ServiceHealthPolicy.scanNeeded(screenWasReady,scheduled,scheduledAt,lastScan,now)){
+                cancelScan();
+                schedule(0);
+                Diagnostics.add(this,"Ripristino automatico: scansione riavviata");
+            }
+        }catch(RuntimeException e){
+            Diagnostics.add(this,"Controllo servizio: "+e.getClass().getSimpleName());
+        }finally{startHealth();}
+    }
+    private void recover(){
+        if(!running()||!connected)return;
+        stopAdPresentation();cancelScan();clearGesture();clearTransient();
+        if(Build.VERSION.SDK_INT>=33)try{clearCache();}catch(RuntimeException ignored){}
+        wakeRecovery=fullscreen.wanted();
+        screenWasReady=screenReady();
+        lastScan=-1;
+        if(screenWasReady)schedule(0);
+        startHealth();
+        Diagnostics.add(this,"Scansione ripristinata senza perdere la modalità video");
+    }
+    private void runScan(){
+        scheduled=false;scheduledAt=-1;
+        if(!running()||!connected)return;
+        if(!screenReady()){refreshScreenState();return;}
+        lastScan=SystemClock.uptimeMillis();
         try{scan();}
         catch(RuntimeException e){
             report("Scansione interrotta: "+e.getClass().getSimpleName()+" | nuovo tentativo");
             stopAdPresentation();
-            gestureRunning=false;
+            clearGesture();
             visionAllowed=false;
             if(vision!=null)vision.reset();
         }finally{
             // Keep a low-rate watchdog even if Android omits accessibility events.
-            if(running()&&connected&&!scheduled)schedule(2000);
+            if(running()&&connected&&screenReady()&&!scheduled)schedule(2000);
         }
     }
     private boolean scheduled,gestureRunning,forceTap,restoreTap;
@@ -67,7 +108,9 @@ public class SkipService extends AccessibilityService {
     private SkipNotification notification;
     static boolean connected;
     private final SharedPreferences.OnSharedPreferenceChangeListener controlListener=(preferences,key)->{
-        if("run_state".equals(key)||"notification_refresh".equals(key)||"notification_native".equals(key)||"fullscreen".equals(key)||"skip".equals(key)||"vision".equals(key)||"mute_ads".equals(key)||"black_ad_screen".equals(key))applyControl();
+        if("run_state".equals(key)){applyControl();SkipKeeperService.request(this,prefs);}
+        else if("recover_request".equals(key))recover();
+        else if("notification_refresh".equals(key)||"notification_native".equals(key)||"fullscreen".equals(key)||"skip".equals(key)||"vision".equals(key)||"mute_ads".equals(key)||"black_ad_screen".equals(key))applyControl();
         else if("ota_request".equals(key)&&notification!=null)notification.check();
         else if("manual_mode_request".equals(key)&&prefs!=null){if("normal".equals(prefs.getString(MODE_KEY,"unknown")))fullscreen.manualExit(SystemClock.elapsedRealtime());else fullscreen.manualEnter();clearTransient();lastManualToggle=SystemClock.uptimeMillis();schedule(80);}
     };
@@ -105,24 +148,34 @@ public class SkipService extends AccessibilityService {
     private final BroadcastReceiver screenReceiver=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             String action=intent.getAction();
-            if(Intent.ACTION_SCREEN_OFF.equals(action)){
-                h.removeCallbacks(scanTask);scheduled=false;wakeRecovery=false;
-                stopAdPresentation();
-                if(running()&&prefs.getBoolean("fullscreen",true)){
-                    fullscreen.screenOff(ytForeground&&wasPlaying,prefs.getBoolean(RESUME_KEY,true));
-                    saveMode();clearTransient();
-                }else suspendFullscreen(false);
-                ytForeground=false;wasPlaying=false;lastPlaybackSeen=-1;
-                report(fullscreen.wanted()?"Schermo spento | fullscreen memorizzato":"Schermo spento | modalità normale");
-            }else if(Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action)){
-                if(running()){
-                    wakeRecovery=fullscreen.wanted();
-                    report("Schermo riattivato | attesa YouTube");
-                    h.removeCallbacks(scanTask);scheduled=false;schedule(250);
-                }
-            }
+            if(Intent.ACTION_SCREEN_OFF.equals(action))onScreenUnavailable();
+            else if(Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action))refreshScreenState();
         }
     };
+    private void onScreenUnavailable(){
+        if(!screenWasReady)return;
+        screenWasReady=false;
+        cancelScan();clearGesture();wakeRecovery=false;
+        stopAdPresentation();
+        if(running()&&prefs.getBoolean("fullscreen",true)){
+            fullscreen.screenOff(ytForeground&&wasPlaying,prefs.getBoolean(RESUME_KEY,true));
+            saveMode();clearTransient();
+        }else suspendFullscreen(false);
+        ytForeground=false;wasPlaying=false;lastPlaybackSeen=-1;
+        report(fullscreen.wanted()?"Schermo spento | fullscreen memorizzato":"Schermo spento | modalità normale");
+    }
+    private void refreshScreenState(){
+        boolean ready=screenReady();
+        if(!ready){onScreenUnavailable();return;}
+        if(!screenWasReady){
+            screenWasReady=true;
+            if(running()){
+                wakeRecovery=fullscreen.wanted();
+                report("Schermo riattivato | attesa YouTube");
+                cancelScan();schedule(250);
+            }
+        }
+    }
     private boolean screenReady(){
         android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
         KeyguardManager km=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
@@ -140,19 +193,22 @@ public class SkipService extends AccessibilityService {
         if(screenReceiverRegistered){unregisterReceiver(screenReceiver);screenReceiverRegistered=false;}
     }
     @Override protected void onServiceConnected(){
+        if(notification!=null)closeControl();
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         SafePlaybackSettings.migrate(prefs);
         adAudio=new AdAudio(this);
         // Black curtain deliberately not instantiated in audio-only release.
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
-        Diagnostics.add(this,"Servizio connesso (0.9.7)");
+        screenWasReady=screenReady();lastScan=-1;clearGesture();
+        Diagnostics.add(this,"Servizio connesso (0.9.8)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
         prefs.registerOnSharedPreferenceChangeListener(controlListener);
         registerScreenReceiver();
         applyControl();
+        SkipKeeperService.request(this,prefs);
     }
     private boolean running(){return prefs!=null&&ControlReceiver.RUNNING.equals(ControlReceiver.state(prefs));}
     private void stopAdPresentation(){adSession.reset();if(curtain!=null)curtain.stop();if(adAudio!=null)adAudio.stop();}
@@ -162,17 +218,21 @@ public class SkipService extends AccessibilityService {
         if(notification==null)return;
         if(!prefs.getBoolean("black_ad_screen",false)&&curtain!=null)curtain.stop();
         if(!running()){
-            h.removeCallbacks(scanTask);scheduled=false;
+            cancelScan();h.removeCallbacks(healthTask);clearGesture();
             stopAdPresentation();fullscreen.suspend();clearTransient();
         }else {
             if(!prefs.getBoolean("fullscreen",true)){fullscreen.reset();wakeRecovery=false;prefs.edit().remove(MODE_KEY).apply();}
-            schedule(0);
+            refreshScreenState();
+            if(screenWasReady)schedule(0);
+            startHealth();
         }
         notification.render();
     }
     private void closeControl(){
         unregisterScreenReceiver();
+        cancelScan();h.removeCallbacks(healthTask);clearGesture();
         connected=false;
+        Diagnostics.add(this,"Servizio accessibilità scollegato");
         if(prefs!=null){prefs.unregisterOnSharedPreferenceChangeListener(controlListener);prefs.edit().putLong("service_connection",System.nanoTime()).apply();}
         if(notification!=null){notification.close();notification=null;}
     }
@@ -359,11 +419,19 @@ public class SkipService extends AccessibilityService {
         Path path=new Path();path.moveTo(b.exactCenterX(),b.exactCenterY());
         GestureDescription g=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,60)).build();
         gestureRunning=true;
-        boolean sent=dispatchGesture(g,new GestureResultCallback(){
-            @Override public void onCompleted(GestureDescription g){gestureRunning=false;Diagnostics.add(SkipService.this,"Tocco controllo completato");schedule(400);}
-            @Override public void onCancelled(GestureDescription g){gestureRunning=false;Diagnostics.add(SkipService.this,"Tocco controllo annullato");schedule(400);}
-        },h);
-        if(!sent)gestureRunning=false;
+        gestureSince=SystemClock.uptimeMillis();
+        final int generation=++gestureGeneration;
+        boolean sent=false;
+        try{
+            sent=dispatchGesture(g,new GestureResultCallback(){
+                private void finish(String message){
+                    if(generation!=gestureGeneration)return;
+                    clearGesture();Diagnostics.add(SkipService.this,message);schedule(400);
+                }
+                @Override public void onCompleted(GestureDescription g){finish("Tocco controllo completato");}
+                @Override public void onCancelled(GestureDescription g){finish("Tocco controllo annullato");}
+            },h);
+        }finally{if(!sent&&generation==gestureGeneration)clearGesture();}
         return sent;
     }
     private boolean userBusy(){long now=SystemClock.uptimeMillis();return (touchActive&&lastUserTouch>=0&&now-lastUserTouch<3000)||(lastUserTouch>=0&&now-lastUserTouch<350)||(lastManualToggle>=0&&now-lastManualToggle<900);}
@@ -641,7 +709,8 @@ public class SkipService extends AccessibilityService {
         if(sent&&prefs.getBoolean("fullscreen",true))fullscreen.adSeen(now);
         return sent;
     }
-    @Override public void onInterrupt(){stopAdPresentation();h.removeCallbacks(scanTask);scheduled=false;suspendFullscreen(prefs!=null&&prefs.getBoolean("fullscreen",true));if(running()&&connected)schedule(1000);}
+    @Override public void onInterrupt(){stopAdPresentation();cancelScan();clearGesture();suspendFullscreen(prefs!=null&&prefs.getBoolean("fullscreen",true));if(running()&&connected){if(screenReady())schedule(1000);startHealth();}}
     @Override public boolean onUnbind(android.content.Intent intent){closeControl();stopAdPresentation();h.removeCallbacks(scanTask);scheduled=false;reset();return super.onUnbind(intent);}
     @Override public void onDestroy(){closeControl();stopAdPresentation();visionAllowed=false;if(vision!=null)vision.close();h.removeCallbacksAndMessages(null);super.onDestroy();}
 }
+

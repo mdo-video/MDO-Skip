@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'it.mdovideo.skip'
     compileSdk 35
-    defaultConfig { applicationId 'it.mdovideo.skip'; minSdk 26; targetSdk 35; versionCode 30; versionName '0.9.7' }
+    defaultConfig { applicationId 'it.mdovideo.skip'; minSdk 26; targetSdk 35; versionCode 31; versionName '0.9.8' }
     if (System.getenv('MDO_SIGNING_FILE')) {
         signingConfigs {
             release {
@@ -29,3 +29,4 @@ tasks.register('generateLauncherBitmaps', Exec) {
     outputs.files(['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi'].collectMany { density -> ['mdo_skip_dock','mdo_skip_dock_round'].collect { icon -> file("src/main/res/mipmap-${density}/${icon}.png") } })
 }
 tasks.named('preBuild').configure { dependsOn tasks.named('generateLauncherBitmaps') }
+
