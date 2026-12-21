@@ -136,6 +136,9 @@ public class SkipService extends AccessibilityService {
     private String toggleId="";
     private int toggleWindow=-1;
     private int skipFailures;
+    private long lastLookup=-1;
+    private int skipWindow=-1;
+    private Rect skipBounds=null;
     private String autoToggleId="";
     private int autoToggleWindow=-1;
     private boolean autoClickPending;
@@ -306,9 +309,9 @@ public class SkipService extends AccessibilityService {
                 }
             }finally{if(n!=null)n.recycle();}
         }
-        schedule(15);
+        schedule(e.getEventType()==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED?0:15);
     }
-    private void clearTransient(){touchActive=false;lastUserTouch=-1;toggleAt=-1;toggleDirection=0;toggleBounds=null;observedChangeAt=-1;previousObservedAt=-1;normalSince=-1;skipFailures=0;restoreTap=false;forceTap=false;autoClickPending=false;observedAt=-1;observedFull=false;observedNormal=false;visionAllowed=false;visionWindow=-1;visionPlayer=null;blockedSkip=null;lastReveal=-1;lastAdEvidence=-1;playerAdSince=-1;lastVisualAd=-1;if(vision!=null)vision.reset();}
+    private void clearTransient(){touchActive=false;lastUserTouch=-1;toggleAt=-1;toggleDirection=0;toggleBounds=null;observedChangeAt=-1;previousObservedAt=-1;normalSince=-1;skipFailures=0;skipWindow=-1;skipBounds=null;lastLookup=-1;restoreTap=false;forceTap=false;autoClickPending=false;observedAt=-1;observedFull=false;observedNormal=false;visionAllowed=false;visionWindow=-1;visionPlayer=null;blockedSkip=null;lastReveal=-1;lastAdEvidence=-1;playerAdSince=-1;lastVisualAd=-1;if(vision!=null)vision.reset();}
     private void reset(){fullscreen.reset();clearTransient();}
     private void suspendFullscreen(boolean enabled){
         if(enabled)fullscreen.suspend();else fullscreen.reset();
@@ -346,13 +349,16 @@ public class SkipService extends AccessibilityService {
         return t.equals("visita inserzionista")||t.equals("visita l'inserzionista")||t.equals("visit advertiser")||t.equals("about this ad")||t.equals("informazioni sull'annuncio");
     }
     private static boolean skipId(String i){
+        if(!i.contains("skip"))return false;
         return SKIP_IDS.contains(i)||i.matches("^(.*_)?(skip_ad|ad_skip|skip_ads|ads_skip|skip_button)(_[a-z0-9]+)*$")||i.matches("^(ad_)?skip_ad_(button|text|container|label|view|layout)(_[a-z0-9]+)?$")||i.matches("^ad_skip_(button|text|container|label|view|layout)(_[a-z0-9]+)?$");
     }
     static boolean shortSkip(String t){
+        if(t.length()<4||t.length()>42)return false;
         return SHORT_SKIP.contains(t)||t.matches("^(salta|skip|ignora)\\s*[\\p{P}\\p{S}\\uFE0F\\u200D\\s]+$")||t.matches("^(salta|skip)\\s*[,·:]?\\s*(pulsante|button)$");
     }
     private static boolean shortSkipNode(AccessibilityNodeInfo n){return shortSkip(label(n.getText()))||shortSkip(label(n.getContentDescription()));}
     static boolean fullSkip(String t){
+        if(t.length()<7||t.length()>64)return false;
         if(SKIP.contains(t))return true;
         return t.matches("^(salta|skip|ignora)\\s+(l'annuncio|gli annunci|annuncio|annunci|la pubblicità|pubblicità|ad|ads|advertisement)([\\s\\p{P}\\p{S}]*|\\s*[,·:]?\\s*(pulsante|button))$");
     }
@@ -360,8 +366,26 @@ public class SkipService extends AccessibilityService {
     private static boolean adMarker(AccessibilityNodeInfo n){
         return AD_IDS.contains(id(n))||(skipId(id(n))&&!id(n).equals("skip_button"))||adText(label(n.getText()))||adText(label(n.getContentDescription()));
     }
+    private static boolean waiting(AccessibilityNodeInfo n){
+        return SkipPriority.countdown(label(n.getText()),label(n.getContentDescription()),id(n));
+    }
+    private static boolean candidate(AccessibilityNodeInfo n){
+        return skipId(id(n))||shortSkipNode(n)||fullSkipNode(n);
+    }
+    // A compact ad overlay can be a sibling of the video, beyond a large comments tree.
+    private void findDetached(AccessibilityNodeInfo root,ArrayList<AccessibilityNodeInfo> nodes){
+        for(String word:new String[]{"Salta","Skip"}){
+            java.util.List<AccessibilityNodeInfo> matches=root.findAccessibilityNodeInfosByText(word);
+            if(matches==null)continue;
+            for(AccessibilityNodeInfo n:matches){
+                if(n.getWindowId()==root.getWindowId()&&youtubeRoot(n)&&n.isVisibleToUser()
+                        &&candidate(n)&&!nodes.contains(n))nodes.add(n);
+                else n.recycle();
+            }
+        }
+    }
     private static int score(AccessibilityNodeInfo n,boolean ad){
-        if(!n.isVisibleToUser()||!n.isEnabled())return 0;
+        if(!n.isVisibleToUser()||!n.isEnabled()||waiting(n))return 0;
         if(skipId(id(n))&&!id(n).equals("skip_button")&&(id(n).contains("ad")||ad||playerAncestor(n)))return n.isClickable()?100:90;
         if(skipId(id(n))&&(ad||playerAncestor(n)))return n.isClickable()?85:75;
         if(fullSkipNode(n))return n.isClickable()?80:70;
@@ -475,7 +499,7 @@ public class SkipService extends AccessibilityService {
         if(root==null){
             stopAdPresentation();
             report("YouTube: finestra attiva non disponibile o altra app in primo piano");
-            suspendFullscreen(fullEnabled);if(wakeWaiting()||fullscreen.wanted()||(lastYouTube>=0&&now-lastYouTube<15000))schedule(800);
+            suspendFullscreen(fullEnabled);if(wakeWaiting()||fullscreen.wanted()||(lastYouTube>=0&&now-lastYouTube<15000))schedule(lastYouTube>=0&&now-lastYouTube<2000?100:800);
             return;
         }
         if(!YT.contentEquals(root.getPackageName()==null?"":root.getPackageName())){
@@ -519,7 +543,7 @@ public class SkipService extends AccessibilityService {
                             surface=n;surfaceBounds=b;
                         }
                     }
-                    if(n.isEnabled()&&(PLAY_PAUSE_IDS.contains(ni)||playerAncestor(n))){
+                    if(n.isEnabled()&&(has(n,PAUSE_LABELS)||has(n,PLAY_LABELS))&&(PLAY_PAUSE_IDS.contains(ni)||playerAncestor(n))){
                         if(has(n,PAUSE_LABELS))playing=true;
                         if(has(n,PLAY_LABELS)){paused=true;playNode=n;}
                     }
@@ -532,7 +556,7 @@ public class SkipService extends AccessibilityService {
                     }
                     if(REVEAL_IDS.contains(ni)&&n.isEnabled()&&n.isClickable())reveal=n;
                     if(shortSkipNode(n))shortSeen=true;
-                    if((shortSkipNode(n)||fullSkipNode(n)||skipId(id(n)))&&!n.isEnabled()){
+                    if(candidate(n)&&(!n.isEnabled()||waiting(n))){
                         disabledSkip=true;Rect b=bounds(n);if(!b.isEmpty())disabledBounds=b;
                     }
                 }
@@ -560,28 +584,40 @@ public class SkipService extends AccessibilityService {
             else if(lastAdEvidence<0||now-lastAdEvidence>1200)playerAdSince=-1;
             boolean recentAd=lastAdEvidence>=0&&now-lastAdEvidence<=3500;
             if(enter==null&&!exit&&small&&toggleNode!=null&&inside(geometry,bounds(toggleNode)))enter=toggleNode;
+            boolean resizing=observedFull&&!fullNow||observedChangeAt>=0&&SystemClock.uptimeMillis()-observedChangeAt<2200;
+            if(skipEnabled&&(!q.isEmpty()||small||recentAd||resizing||adSession.active())
+                    &&(lastLookup<0||now-lastLookup>=500)){
+                lastLookup=now;
+                findDetached(root,nodes);
+            }
             int best=0;
             for(AccessibilityNodeInfo n:nodes){
+                if(!n.isVisibleToUser()||!youtubeRoot(n)||!candidate(n))continue;
                 Rect nb=bounds(n);
-                if(!compactButton(nb,screen))continue;
+                if(!n.isEnabled()||waiting(n)){
+                    disabledSkip=true;
+                    if(!nb.isEmpty())disabledBounds=nb;
+                    continue;
+                }
+                boolean explicit=fullSkipNode(n)||skipId(id(n))&&id(n).contains("ad");
+                // Large or clipped accessibility controls can still expose a valid native action.
+                // Never send a coordinate gesture to these containers.
+                if(!compactButton(nb,screen)&&!(explicit&&n.isClickable()&&Rect.intersects(nb,screen)))continue;
                 boolean near=nearPlayer(geometry,nb,screen);
                 boolean overlay=near&&inside(geometry,nb)&&nb.centerX()>=geometry.centerX()
                     &&nb.centerY()>=geometry.centerY()&&("salta".equals(label(n.getText()))||"skip".equals(label(n.getText()))
                     ||"salta".equals(label(n.getContentDescription()))||"skip".equals(label(n.getContentDescription())));
-                int score=score(n,playerAd||recentAd||ad&&near||overlay);
-                // An exact short skip on a confirmed video overlay can be exposed as a sibling.
-                // Never use a generic button elsewhere in the feed or a disabled countdown.
-                if(score==0&&shortSkipNode(n)&&n.isVisibleToUser()&&n.isEnabled()&&near&&
-                   (recentAd||playerAd||ad||playerAncestor(n)))score=55;
+                boolean context=SkipPriority.context(playerAd,recentAd,adSession.active(),ad,near,overlay,playerAncestor(n));
+                int score=score(n,context);
                 if(score>0&&(fullSkipNode(n)||shortSkipNode(n)))score+=20;
                 if(score>best){best=score;skip=n;}
             }
-            if(skip!=null&&shortSkipNode(skip)&&inside(geometry,bounds(skip))){playerAd=true;lastAdEvidence=now;}
+            if(skip!=null){playerAd=true;lastAdEvidence=now;}
             boolean wasAdSession=adSession.active();
             boolean adPresentation=adSession.update(playerAd,ad||skip!=null,geometry!=null&&(fullNow||small)&&nodes.size()>1,now);
             if(wasAdSession!=adPresentation){
                 Diagnostics.add(this,"Sessione annuncio | "+(adPresentation?"iniziata":"terminata: evidenza cessata"));
-                if(!adPresentation){lastVisualAd=-1;}
+                if(!adPresentation){lastVisualAd=-1;forceTap=false;skipFailures=0;skipBounds=null;}
             }
             boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
             // Allow late ad markers before classifying a gesture/back exit without a click.
@@ -626,30 +662,43 @@ public class SkipService extends AccessibilityService {
             // Ads can render the skip control alongside the video; OCR checks the current window when ad context is known.
             // Full active YouTube window: the skip button can be outside the video surface.
             if(vision!=null&&visionWindow!=root.getWindowId())vision.reset();
+            boolean hold=SkipPriority.holdPlayer(allowed,skip!=null,playerAd,adPresentation,
+                    disabledSkip&&(ad||recentAd||resizing),lastSkip<0?-1:now-lastSkip);
+            if(skip!=null){
+                Rect current=bounds(skip);
+                if(skipWindow!=root.getWindowId()||skipBounds==null||!Rect.intersects(skipBounds,current)){
+                    forceTap=false;skipFailures=0;
+                }
+                skipBounds=current;skipWindow=root.getWindowId();
+            }
             visionPlayer=nextVisionPlayer;blockedSkip=disabledBounds;
             visionAllowed=allowed&&(skip==null||skipFailures>=2)&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
-            if(skip==null){forceTap=false;skipFailures=0;}
+            if(skip==null&&lastSkip>=0&&now-lastSkip>1100){forceTap=false;skipFailures=0;skipBounds=null;}
             // No curtain, no grace period, no waiting for OCR before a native skip.
-            if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=(playerAd||recentAd?400:800))&&(lastSkip<0||now-lastSkip>750)){
+            if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=(playerAd||recentAd||small||resizing?300:750))&&(lastSkip<0||now-lastSkip>310)){
                 lastVision=now;
                 if(vision==null)vision=new VisionEngine(this);
-                vision.capture(visionWindow,ad||playerAd||recentAd||adPresentation,visionPlayer);
+                vision.capture(visionWindow,playerAd||recentAd||adPresentation||ad&&geometry!=null,visionPlayer);
             }else if(!visionAllowed&&vision!=null)vision.reset();
-            if(allowed&&skip!=null&&!gestureRunning&&!userBusy()&&(lastSkip<0||now-lastSkip>450)){
-                if(!skip.refresh()||!skip.isVisibleToUser()||!skip.isEnabled()){skipFailures=Math.min(skipFailures+1, 3);Diagnostics.add(this,"Salta | nodo cambiato: nuovo tentativo OCR");schedule(200);return;}
-                skipFailures++;
+            if(allowed&&skip!=null&&!gestureRunning&&!userBusy()&&SkipPriority.retry(lastSkip<0?-1:now-lastSkip,skipFailures)){
+                if(!skip.refresh()||!youtubeRoot(skip)||skip.getWindowId()!=root.getWindowId()||!skip.isVisibleToUser()||!skip.isEnabled()||!candidate(skip)||waiting(skip)||!bounds(skip).equals(skipBounds)){skipFailures=Math.min(skipFailures+1, 3);Diagnostics.add(this,"Salta | layout cambiato, rileggo il controllo");schedule(60);return;}
+                skipFailures=Math.min(skipFailures+1,3);
                 lastSkip=now;lastAdAction=now;
                 if(fullEnabled)fullscreen.adSeen(now);
-                boolean clicked=!forceTap&&actionClick(skip);
+                boolean compact=compactButton(skipBounds,screen);
+                boolean clicked=(!forceTap||!compact)&&actionClick(skip);
                 if(clicked){adSession.action(now);lastVisualAd=-1;forceTap=true;Diagnostics.add(this,"ACTION_CLICK accettato: "+(skipId(id(skip))?id(skip):"testo Salta"));}
                 else{
-                    boolean sent=tap(skip);
+                    boolean sent=compact&&tap(skip);
                     if(sent){adSession.action(now);lastVisualAd=-1;}
                     forceTap=false;
                     Diagnostics.add(this,sent?"Tocco sul pulsante Salta inviato":"Salta: azione non riuscita");
                 }
-                schedule(200);
+                schedule(90);
+            }else if(hold){
+                // During resize and across consecutive ads, keep scanning without changing the controls.
+                schedule(100);
             }else if(fullEnabled&&fullscreen.shouldRestore()&&!exit&&enter!=null&&(!allowed||skip==null)&&!gestureRunning&&!userBusy()&&normalSince>=0&&SystemClock.uptimeMillis()-normalSince>=(playerAd||recentAd||wakeRecovery?250:850)&&(lastSkip<0||now-lastSkip>=450)&&(lastRestore<0||now-lastRestore>=1100)){
                 if(!enter.refresh()||!(isEnter(enter)||(small&&isToggleId(id(enter))&&!isExit(enter)&&inside(geometry,bounds(enter))))||!enter.isVisibleToUser()||!enter.isEnabled()){schedule(250);return;}
                 lastRestore=now;
@@ -697,7 +746,7 @@ public class SkipService extends AccessibilityService {
             for(AccessibilityNodeInfo n:nodes)n.recycle();
             while(!q.isEmpty())q.removeFirst().recycle();
         }
-        schedule(fullscreen.pending()||lastAdEvidence>=0&&now-lastAdEvidence<3500?130:280);
+        schedule(fullscreen.pending()||lastAdEvidence>=0&&now-lastAdEvidence<3500?100:250);
     }
     boolean visionStillAllowed(int window){
         if(!running()||!screenReady()||!visionAllowed||visionWindow!=window||prefs==null||!prefs.getBoolean("vision",false)||!prefs.getBoolean("skip",true)||gestureRunning||userBusy())return false;
@@ -715,7 +764,7 @@ public class SkipService extends AccessibilityService {
         if(!visionStillAllowed(window))return false;
         if(blockedSkip!=null&&Rect.intersects(blockedSkip,bounds))return false;
         if(visionPlayer!=null&&!inside(visionPlayer,bounds))return false;
-        long now=SystemClock.elapsedRealtime();if(lastSkip>=0&&now-lastSkip<1500)return false;
+        long now=SystemClock.elapsedRealtime();if(lastSkip>=0&&now-lastSkip<450)return false;
         lastSkip=now;lastAdAction=now;boolean sent=tapRect(new Rect(bounds));
         if(sent){adSession.action(now);lastVisualAd=-1;}
         if(sent&&prefs.getBoolean("fullscreen",true))fullscreen.adSeen(now);

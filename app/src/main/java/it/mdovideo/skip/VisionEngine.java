@@ -131,7 +131,7 @@ final class VisionEngine {
             button=ambiguous;candidateLabel=ambiguousLabel;candidates=1;
         }
         if(!(ad||adHint)||candidates!=1||button==null){previous=null;report(candidates>1?"Più pulsanti possibili: nessun tocco":!(ad||adHint)?"Nessun contesto pubblicitario":"Salta non riconosciuto visivamente");return;}
-        if(ad||adHint)service.visionAdEvidence(id);
+        if(ad)service.visionAdEvidence(id);
         button.offset(origin.left,origin.top);
         long now=SystemClock.elapsedRealtime();
         if(previous==null||!candidateLabel.equals(previousLabel)||previousWindow!=id||now-previousAt>3500||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
