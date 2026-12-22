@@ -18,16 +18,19 @@ public final class AdCurtainPolicyTest {
         check(AdCurtainPolicy.parse("","Annuncio 1 di 2")==null);
         check(AdCurtainPolicy.parse("","Salta intro")==null);
         check(AdCurtainPolicy.parse("","Skip in 999")==null);
-        check(AdCurtainPolicy.searchLeft(0,1600)==1088);
-        check(AdCurtainPolicy.searchTop(64,964)==649);
-        check(AdCurtainPolicy.searchLeft(100,1100)==780);
-        check(AdCurtainPolicy.searchTop(200,800)==590);
+        check(AdCurtainPolicy.searchLeft(0,1600)==1296);
+        check(AdCurtainPolicy.searchTop(64,964)==730);
+        check(AdCurtainPolicy.searchLeft(100,1100)==910);
+        check(AdCurtainPolicy.searchTop(200,800)==644);
         check(AdCurtainPolicy.fresh(100,900)&&!AdCurtainPolicy.fresh(100,1500));
         check(!AdCurtainPolicy.fresh(-1,5));
         p.reset();
         check(!p.update(true,true,false,0)&&!p.update(true,true,false,1500));
         check(!p.update(true,true,true,1600)&&p.update(true,true,true,1850));
         check(!p.update(false,true,true,1851));
+        check(AdCurtainPolicy.searchLeft(0,2560)==2074);
+        check(AdCurtainPolicy.searchTop(0,1600)==1184);
+        check(AdCurtainPolicy.searchLeft(0,1580)<1450&&AdCurtainPolicy.searchTop(64,953)<768);
         System.out.println("Ad curtain policy OK");
     }
 }

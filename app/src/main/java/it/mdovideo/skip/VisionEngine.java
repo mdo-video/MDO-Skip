@@ -96,6 +96,7 @@ final class VisionEngine {
                         else{copy=Bitmap.createBitmap(software,crop.left,crop.top,crop.width(),crop.height());if(copy!=software)software.recycle();}
                     }
                     if(copy==null){busy=false;return;}
+                    copy=service.curtainFrame(id,copy,bounds);
                     Rect area=new Rect(bounds);
                     Rect anchor=header!=null?header:(SystemClock.elapsedRealtime()-headerAt<2600?ocrHeader:null);
                     int stripe=progressRow(copy);

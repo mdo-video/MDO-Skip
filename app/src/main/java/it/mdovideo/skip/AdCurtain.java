@@ -12,6 +12,7 @@ final class AdCurtain {
     private final AdCurtainPolicy policy=new AdCurtainPolicy();
     private final Runnable expire=this::stop;
     private Mask view;
+    private boolean mono;
     private int window=-1;
     private Rect visual;
     private final Rect lastPlayer=new Rect();
@@ -28,20 +29,22 @@ final class AdCurtain {
     }
     private Rect padded(Rect b){
         Rect r=new Rect(b);
-        int margin=Math.max(4,Math.round(service.getResources().getDisplayMetrics().density*5));
+        int margin=Math.max(4,Math.round(service.getResources().getDisplayMetrics().density*3));
         r.inset(-margin,-margin);
         // OCR often returns the word alone, excluding the arrow and pill padding.
         if(b.width()>b.height()*2){
-            r.left-=b.height()/2;
-            r.right+=b.height()*3/2;
-            r.inset(0,-b.height()/2);
+            r.left-=b.height()/4;
+            r.right+=b.height();
+            r.inset(0,-b.height()/4);
         }
         return r;
     }
-    void update(int id,boolean ad,Rect app,Rect player,Rect button,boolean legacyOcr,long now){
+    void update(int id,boolean ad,Rect app,Rect player,Rect button,boolean legacyOcr,boolean grayscale,long now){
+        mono=grayscale;
         if(window!=id){stop();window=id;}
         if(player!=null&&!lastPlayer.equals(player)){
-            if(!lastPlayer.isEmpty()&&visual!=null&&!player.contains(visual.centerX(),visual.centerY()))visual=null;
+            if(!lastPlayer.isEmpty()&&(Math.abs(player.right-lastPlayer.right)>24
+                    ||Math.abs(player.bottom-lastPlayer.bottom)>24))visual=null;
             lastPlayer.set(player);
         }
         if(!policy.update(true,true,ad,now)||app.isEmpty()){remove();return;}
@@ -72,8 +75,33 @@ final class AdCurtain {
         }
         if(!view.area.equals(app)){view.area.set(app);view.invalidate();}
         view.setHole(hole);
+        boolean dim=mono&&legacyOcr&&button==null&&(visual==null||!AdCurtainPolicy.fresh(visualAt,now));
+        if(view.dim!=dim){view.dim=dim;view.invalidate();}
         h.removeCallbacks(expire);
         h.postDelayed(expire,1800);
+    }
+    // On older tablets the screenshot includes our overlay. Boost the live
+    // search patch for recognition without altering any on-screen controls.
+    Bitmap frame(int id,Bitmap source,Rect bounds){
+        if(!mono||view==null||window!=id||view.hole.isEmpty())return source;
+        Rect local=new Rect(view.hole);local.offset(-bounds.left,-bounds.top);
+        if(!local.intersect(0,0,source.getWidth(),source.getHeight()))return source;
+        if(!view.dim&&Build.VERSION.SDK_INT<34)return source;
+        Bitmap patch=Bitmap.createBitmap(local.width(),local.height(),Bitmap.Config.ARGB_8888);
+        Paint p=new Paint();
+        ColorMatrix color=new ColorMatrix();color.setSaturation(0);
+        if(view.dim)color.postConcat(new ColorMatrix(new float[]{
+            4,0,0,0,-36, 0,4,0,0,-36, 0,0,4,0,-36, 0,0,0,1,0}));
+        p.setColorFilter(new ColorMatrixColorFilter(color));
+        new Canvas(patch).drawBitmap(source,local,new Rect(0,0,local.width(),local.height()),p);
+        if(Build.VERSION.SDK_INT>=34){view.gray=patch;view.invalidate();return source;}
+        Bitmap result=source.copy(Bitmap.Config.ARGB_8888,true);
+        if(result!=null){
+            new Canvas(result).drawBitmap(patch,null,local,null);
+            source.recycle();
+        }
+        patch.recycle();
+        return result==null?source:result;
     }
     void stop(){policy.reset();window=-1;visual=null;lastPlayer.setEmpty();remove();}
     private void remove(){
@@ -84,6 +112,8 @@ final class AdCurtain {
         }
     }
     private final class Mask extends View {
+        Bitmap gray;
+        boolean dim;
         final Rect area=new Rect(),hole=new Rect();
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path path=new Path();
@@ -96,7 +126,7 @@ final class AdCurtain {
             paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         }
         void setHole(Rect b){
-            if(!hole.equals(b)){hole.set(b);invalidate();}
+            if(!hole.equals(b)){gray=null;hole.set(b);invalidate();}
         }
         @Override protected void onDraw(Canvas c){
             c.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR);
@@ -108,6 +138,11 @@ final class AdCurtain {
                 path.reset();
                 float radius=hole.height()*.28f;
                 path.addRoundRect(hole.left,hole.top,hole.right,hole.bottom,radius,radius,Path.Direction.CW);
+                c.save();
+                c.clipPath(path);
+                if(dim)c.drawColor(0xbf0c0c0c);
+                else if(mono&&gray!=null)c.drawBitmap(gray,null,hole,null);
+                c.restore();
                 c.clipOutPath(path);
             }
             c.drawColor(Color.BLACK);

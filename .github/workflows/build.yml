@@ -47,6 +47,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -cp /tmp/mdo-tests -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/TabletAd.java app/tests/TabletAdTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.TabletAdTest
+      - name: Test waiting music
+        run: |
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/WaitingScore.java app/tests/WaitingScoreTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.WaitingScoreTest
       - name: Test black ad screen policy
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdCurtainPolicy.java app/tests/AdCurtainPolicyTest.java
@@ -137,7 +141,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Schermo nero con messaggio Pubblicità in corso... e ritaglio dinamico su Salta. Disattivabile nelle impostazioni." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Ritaglio compatto adattivo, anteprima neutra e musica di attesa opzionale." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

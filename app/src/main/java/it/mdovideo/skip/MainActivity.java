@@ -100,8 +100,22 @@ public class MainActivity extends Activity {
         addSwitch(features,"Mantieni tutto schermo","Ripristina la modalità scelta anche dopo blocco e sblocco del tablet.","fullscreen",true);line(features);
         add(features,button("Modalità video memorizzata",false,()->new FluidDialog(this,"MDO SKIP","La tua scelta ha priorità","Usa questo comando se YouTube non comunica il gesto di entrata o uscita dal fullscreen. La modalità scelta resta memorizzata.").action("Schermo normale",true,()->prefs.edit().putString("preferred_player_mode","normal").putLong("manual_mode_request",System.nanoTime()).apply()).action("Schermo intero",false,()->prefs.edit().putString("preferred_player_mode","full").putLong("manual_mode_request",System.nanoTime()).apply()).action("Annulla",false,null).show()),6);line(features);
         addSwitch(features,"Riprendi dopo lo sblocco","Riprende il video soltanto se era in riproduzione prima del blocco.","resume_after_screen_off",true);line(features);
-        addSwitch(features,"Silenzia pubblicità","Può influire sul volume multimediale condiviso; lo ripristina al termine.","mute_ads",true);line(features);
+        Switch mute=toggle("Silenzia pubblicità"),music=toggle("Musica d’attesa");
+        music.setChecked(prefs.getBoolean("waiting_music",false));
+        mute.setChecked(!music.isChecked()&&prefs.getBoolean("mute_ads",true));
+        mute.setOnCheckedChangeListener((audioSwitch,on)->{
+            if(on)music.setChecked(false);
+            prefs.edit().putBoolean("mute_ads",on).apply();
+        });
+        music.setOnCheckedChangeListener((audioSwitch,on)->{
+            if(on)mute.setChecked(false);
+            else if(!mute.isChecked())mute.setChecked(true);
+            prefs.edit().putBoolean("waiting_music",on).apply();
+        });
+        add(features,mute,4);add(features,text("Azzera temporaneamente il volume multimediale condiviso.",13,muted),0);line(features);
+        add(features,music,4);add(features,text("Melodia strumentale al posto del silenzio. Android può attenuare lo spot o mettere in pausa YouTube. Disattiva per tornare al silenzio.",13,muted),0);line(features);
         addSwitch(features,"Schermo nero durante gli annunci","Mostra “Pubblicità in corso...” e lascia visibile e toccabile il pulsante Salta.","black_ad_screen",true);line(features);
+        addSwitch(features,"Ritaglio neutro","Anteprima in bianco e nero quando disponibile. Su Android 11–13 oscura l’area di ricerca e lascia leggibile Salta.","mono_cutout",true);line(features);
         Switch vision=toggle("AI Vision · riconoscimento visivo");
         boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
         vision.setOnCheckedChangeListener((b1,checked)->{
