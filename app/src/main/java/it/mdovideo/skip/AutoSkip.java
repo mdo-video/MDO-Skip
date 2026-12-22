@@ -22,9 +22,12 @@ final class AutoSkip {
     }
     enum Step { WAIT, CLICK, TAP }
     private long issued=-1,missing=-1;
+    private long staleAt=-1;
+    void stale(long now){staleAt=now;}
+    boolean recentStale(long now){return staleAt>=0&&now>=staleAt&&now-staleAt<2200;}
     private int attempts;
     private boolean accepted;
-    void reset(){issued=missing=-1;attempts=0;accepted=false;}
+    void reset(){staleAt=issued=missing=-1;attempts=0;accepted=false;}
     boolean needsVision(){return attempts>=2;}
     boolean confirming(){return issued>=0;}
     boolean absent(long now){

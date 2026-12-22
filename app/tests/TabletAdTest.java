@@ -21,6 +21,19 @@ public final class TabletAdTest {
         ok(TabletAd.control("salta ii").equals("salta"),"double stroke");
         ok(TabletAd.control("salta in 5").isEmpty(),"timer");
         ok(TabletAd.control("salta il").isEmpty(),"incomplete phrase");
+        int[] pixels=new int[800*8];
+        java.util.Arrays.fill(pixels,400*8,405*8,0xffffc107);
+        ok(TabletAd.progress(pixels,8,800,1600)==400,"partial yellow progress");
+        ok(TabletAd.aboveBar(2560,933,1450,768,92,42),"label above progress");
+        ok(!TabletAd.aboveBar(2560,933,1450,1040,92,42),"comments");
+        ok(!TabletAd.aboveBar(2560,933,2200,805,92,42),"side panel");
+        java.util.Arrays.fill(pixels,500*8,505*8,0xffffc107);
+        ok(TabletAd.progress(pixels,8,800,1600)<0,"ambiguous stripes");
+        java.util.Arrays.fill(pixels,0xffffc107);
+        ok(TabletAd.progress(pixels,8,800,1600)<0,"solid background");
+        java.util.Arrays.fill(pixels,0);
+        java.util.Arrays.fill(pixels,400*8,405*8,0xffff0033);
+        ok(TabletAd.progress(pixels,8,800,1600)<0,"ordinary playback");
         System.out.println("TabletAdTest OK");
     }
 }

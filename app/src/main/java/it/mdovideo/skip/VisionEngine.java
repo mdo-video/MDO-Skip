@@ -45,6 +45,19 @@ final class VisionEngine {
         // Caller independently verifies active YouTube root and window ID.
         return found;
     }
+    private int progressRow(Bitmap image){
+        int w=image.getWidth(),h=image.getHeight();
+        if(w<=h||w<480)return -1;
+        int top=h/3,rows=h*5/6-top;
+        int[] samples=new int[rows*8],column=new int[rows];
+        for(int col=0;col<8;col++){
+            image.getPixels(column,0,1,w*(2+col)/100,top,1,rows);
+            for(int y=0;y<rows;y++)samples[y*8+col]=column[y];
+        }
+        int row=TabletAd.progress(samples,8,rows,h);
+        return row<0?-1:top+row;
+    }
+    private long lastBandLog=-1;
     void capture(int id,boolean adHint,Rect header){
         if(Build.VERSION.SDK_INT<30||busy||closed||!service.visionStillAllowed(id))return;
         Rect bounds=windowBounds(id);
@@ -86,7 +99,20 @@ final class VisionEngine {
                     if(copy==null){busy=false;return;}
                     Rect area=new Rect(bounds);
                     Rect anchor=header!=null?header:(SystemClock.elapsedRealtime()-headerAt<2600?ocrHeader:null);
-                    if(anchor!=null&&bounds.width()>bounds.height()){
+                    int stripe=progressRow(copy);
+                    int edge=anchor==null?0:anchor.left-bounds.left;
+                    // If the player edge is known, ignore unrelated yellow lines.
+                    final int bar=anchor!=null&&edge<=bounds.width()*40/100?-1:anchor!=null&&Math.abs(stripe-(anchor.centerY()-bounds.top+edge*9/16))>bounds.height()/8?-1:stripe;
+                    if(bar>=0){
+                        int w=bounds.width();
+                        area.set(bounds.left+w*36/100,bounds.top+Math.max(0,bar-w*18/100),
+                                 bounds.left+(anchor==null?w*83/100:Math.min(w*83/100,edge)),bounds.top+bar);
+                        long at=SystemClock.elapsedRealtime();
+                        if(lastBandLog<0||at-lastBandLog>6000){
+                            lastBandLog=at;
+                            Diagnostics.add(service,"Tablet · barra gialla · area OCR "+area.toShortString());
+                        }
+                    }else if(anchor!=null&&bounds.width()>bounds.height()){
                         int divider=anchor.left-bounds.left;
                         int y=anchor.centerY();
                         Rect crop=new Rect(bounds.left+divider/2,y+divider/6,anchor.left,y+divider*9/16);
@@ -106,7 +132,7 @@ final class VisionEngine {
                     Bitmap image=copy;
                     recognizer.process(InputImage.fromBitmap(image,0))
                       .addOnSuccessListener(service.getMainExecutor(),text->{
-                          if(!closed&&epoch==generation&&service.visionStillAllowed(id))analyze(text,id,origin,bounds,image.getWidth(),image.getHeight(),adHint,zoom);
+                          if(!closed&&epoch==generation&&service.visionStillAllowed(id))analyze(text,id,origin,bounds,image.getWidth(),image.getHeight(),adHint,zoom,bar);
                       })
                       .addOnFailureListener(service.getMainExecutor(),e->{if(!closed&&epoch==generation)report("Errore riconoscimento locale: "+e.getClass().getSimpleName());})
                       .addOnCompleteListener(service.getMainExecutor(),task->{image.recycle();busy=false;});
@@ -125,7 +151,7 @@ final class VisionEngine {
         if(token!=0)new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(request,120);
         else request.run();
     }
-    private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint,boolean zoom){
+    private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint,boolean zoom,int bar){
         Rect button=null,ambiguous=null;String candidateLabel="",ambiguousLabel="";int candidates=0,ambiguousCount=0;boolean ad=false;
         for(Text.TextBlock block:result.getTextBlocks()){
             for(Text.Line line:block.getLines()){
@@ -151,8 +177,11 @@ final class VisionEngine {
         if(zoom&&button!=null){
             button.set(TabletAd.fromZoom(button.left,origin.width(),width),TabletAd.fromZoom(button.top,origin.height(),height),
                        TabletAd.fromZoom(button.right,origin.width(),width),TabletAd.fromZoom(button.bottom,origin.height(),height));
-            if(button.isEmpty()||!TabletAd.inVideo(origin.right-window.left,origin.top-(origin.right-window.left)/6,
-                    origin.left-window.left+button.centerX(),origin.top+button.centerY(),button.width(),button.height())
+            int x=origin.left-window.left+button.centerX(),y=origin.top+button.centerY();
+            boolean position=bar>=0?TabletAd.aboveBar(window.width(),bar,x,y-window.top,button.width(),button.height())
+                    :TabletAd.inVideo(origin.right-window.left,origin.top-(origin.right-window.left)/6,
+                            x,y,button.width(),button.height());
+            if(button.isEmpty()||!position
                     ||!(SkipService.fullSkip(candidateLabel)||candidateLabel.equals("salta")||candidateLabel.equals("skip"))){
                 previous=null;report("Tablet · controllo fuori area o testo incerto");return;
             }

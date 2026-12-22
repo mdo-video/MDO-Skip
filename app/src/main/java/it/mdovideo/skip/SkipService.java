@@ -381,9 +381,9 @@ public class SkipService extends AccessibilityService {
     private final SkipOutline outline=new SkipOutline(this,h);
     private String lastTrace="";
     private void traceSkip(String status,Rect box,int color){
-        if(prefs==null||!prefs.getBoolean("skip_debug",false))return;
+        if(prefs==null)return;
         if(!status.equals(lastTrace)){Diagnostics.add(this,"AutoSkip · "+status);lastTrace=status;}
-        if(box!=null)outline.show(box,color);
+        if(box!=null&&prefs.getBoolean("skip_debug",false))outline.show(box,color);
     }
     private static boolean actionNode(AccessibilityNodeInfo n){
         return n.isClickable()||(n.getActions()&AccessibilityNodeInfo.ACTION_CLICK)!=0;
@@ -449,6 +449,7 @@ public class SkipService extends AccessibilityService {
         }
         if(!sameWindow(window)||!node.refresh()||node.getWindowId()!=window||
                 rankControl(node,screen,geometry,evidence,marker,media)==0||disabledParent(node,screen)){
+            autoSkip.stale(at);
             traceSkip("Controllo cambiato o disabilitato, nuova lettura",null,0);
             schedule(75);return;
         }
@@ -747,7 +748,7 @@ public class SkipService extends AccessibilityService {
             }
             if(fullNow||!fullscreen.wanted())restoreTap=false;
             // No overlay in this release. Native player evidence drives audio independently.
-            if(lastHeartbeat<0||now-lastHeartbeat>=15000){lastHeartbeat=now;Diagnostics.add(this,"Diagnostica | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
+            if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.14 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
             if(adAudio!=null)adAudio.update(muteEnabled,true,playerAd||(lastVisualAd>=0&&now-lastVisualAd<900),now);
             boolean allowed=skipEnabled;
             report("YT | "+(fullNow?"fullscreen":fullscreen.pending()?"ripristino fullscreen in attesa":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(disattivato)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
@@ -757,10 +758,10 @@ public class SkipService extends AccessibilityService {
             if(vision!=null&&visionWindow!=root.getWindowId())vision.reset();
             boolean hold=SkipPriority.holdPlayer(allowed,skip!=null,playerAd,adPresentation,
                     disabledSkip&&(ad||recentAd||resizing),lastSkip<0?-1:now-lastSkip);
-            if(vision!=null&&tabletHeader==null&&!java.util.Objects.equals(visualArea,geometry))vision.reset();
+            if(vision!=null&&tabletHeader==null&&!java.util.Objects.equals(visualArea,geometry)&&!vision.verifyingTablet(now))vision.reset();
             visualArea=geometry==null?null:new Rect(geometry);
             visionPlayer=nextVisionPlayer;blockedSkip=disabledBounds;
-            visionAllowed=allowed&&(skip==null||autoSkip.needsVision())&&prefs.getBoolean("vision",false);
+            visionAllowed=allowed&&(skip==null||autoSkip.needsVision()||autoSkip.recentStale(now))&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
             // No curtain, no grace period, no waiting for OCR before a native skip.
             if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=(playerAd||recentAd||small||resizing||tabletHeader!=null?520:750))&&(lastSkip<0||now-lastSkip>310)){
@@ -846,7 +847,9 @@ public class SkipService extends AccessibilityService {
     }
     boolean visionTap(int window,Rect bounds){
         if(!visionStillAllowed(window))return false;
-        if(blockedSkip!=null&&Rect.intersects(blockedSkip,bounds))return false;
+        if(blockedSkip!=null&&Rect.intersects(blockedSkip,bounds)){
+            traceSkip("OCR · area disabilitata o conto alla rovescia",bounds,0xffffb340);return false;
+        }
         if(visionPlayer!=null&&!inside(visionPlayer,bounds))return false;
         long now=SystemClock.elapsedRealtime();if(lastSkip>=0&&now-lastSkip<450)return false;
         lastSkip=now;lastAdAction=now;boolean sent=tapRect(new Rect(bounds));

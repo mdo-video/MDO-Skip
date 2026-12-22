@@ -28,6 +28,34 @@ final class TabletAd {
             return t.startsWith("salta")?"salta":"skip";
         return "";
     }
+    // Sample thin horizontal strips near the left edge. A partial progress bar
+    // locates a search band, never a click point or proof of a skip button.
+    static int progress(int[] samples,int stride,int rows,int screenHeight){
+        int start=-1,found=-1;
+        for(int y=0;y<=rows;y++){
+            int hits=0;
+            if(y<rows)for(int x=0;x<stride;x++){
+                int c=samples[y*stride+x],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+                if(r>=195&&g>=137&&g<=r&&r-g<=106&&b<=110&&g-b>=72)hits++;
+            }
+            if(hits*10>=stride*9){
+                if(start<0)start=y;
+            }else if(start>=0){
+                if(start>0&&y<rows&&y-start<=Math.max(4,screenHeight/90)){
+                    if(found>=0)return -1;
+                    found=start;
+                }
+                start=-1;
+            }
+        }
+        return found;
+    }
+    static boolean aboveBar(int sw,int bottom,int x,int y,int w,int h){
+        int gap=bottom-y;
+        return x>=sw*.40&&x<=sw*.79&&gap>sw*.012&&gap<sw*.14
+            &&w>0&&w<sw*.18&&h>0&&h<sw*.065
+            &&bottom>=x*.48&&bottom<=x*.70+sw*.10;
+    }
     static int fromZoom(int value,int source,int scaled){
         return Math.round(value*(float)source/scaled);
     }

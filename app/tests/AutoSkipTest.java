@@ -24,6 +24,10 @@ public final class AutoSkipTest {
         check(a.needsVision(),"visual fallback");
         check(!a.absent(400)&&a.absent(910),"confirmed absence");
         check(a.next(920,false,true)==AutoSkip.Step.CLICK,"second spot");
+        a.stale(930);
+        check(a.recentStale(950)&&a.recentStale(1800)&&!a.recentStale(3200),"lost refresh enables two OCR frames");
+        a.reset();
+        check(!a.recentStale(990),"window change");
         System.out.println("AutoSkipTest OK");
     }
 }
