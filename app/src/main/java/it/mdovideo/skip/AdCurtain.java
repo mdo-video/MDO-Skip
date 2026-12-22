@@ -21,6 +21,7 @@ final class AdCurtain {
         service=s;
         wm=(WindowManager)s.getSystemService(android.content.Context.WINDOW_SERVICE);
     }
+    boolean showing(){return view!=null;}
     void found(int id,Rect box){
         if(window!=id)return;
         visual=new Rect(box);

@@ -5,22 +5,25 @@ import java.util.regex.Pattern;
 
 /** Only verified player-ad evidence may cover the screen. Fail open on lost evidence. */
 final class AdCurtainPolicy {
-    private long first=-1,last=-1,shownAt=-1;
+    private long last=-1,shownAt=-1;
     private boolean visible,blocked;
+    // Do not anticipate from a feed card, a resize or a generic buffering event.
+    static boolean immediate(String id,boolean inPlayer,boolean badgeOrTimer){
+        return id.equals("ad_countdown")||id.equals("ad_duration_remaining")
+            ||id.equals("ad_progress")||id.equals("ad_progress_bar")||inPlayer&&badgeOrTimer;
+    }
     boolean update(boolean enabled,boolean foreground,boolean ad,long now){
         if(!enabled||!foreground){reset();return false;}
         if(ad){
-            if(first<0)first=now;
             last=now;
             if(visible&&now-shownAt>=120000){visible=false;blocked=true;}
-            if(!visible&&!blocked&&now-first>=200){visible=true;shownAt=now;}
+            if(!visible&&!blocked){visible=true;shownAt=now;}
         }else{
-            first=-1;
             if(last<0||now-last>=550){visible=false;blocked=false;shownAt=-1;last=-1;}
         }
         return visible;
     }
-    void reset(){first=-1;last=-1;shownAt=-1;visible=false;blocked=false;}
+    void reset(){last=-1;shownAt=-1;visible=false;blocked=false;}
     // Search only inside the lower-right corner of the current player.
     static int searchLeft(int left,int right){return right-(right-left)*19/100;}
     static int searchTop(int top,int bottom){return bottom-(bottom-top)*26/100;}
