@@ -113,9 +113,13 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean("waiting_music",on).apply();
         });
         add(features,mute,4);add(features,text("Azzera temporaneamente il volume multimediale condiviso.",13,muted),0);line(features);
-        add(features,music,4);add(features,text("Melodia strumentale al posto del silenzio. Android può attenuare lo spot o mettere in pausa YouTube. Disattiva per tornare al silenzio.",13,muted),0);line(features);
+        add(features,music,4);
+        add(features,text("Durante lo spot il volume multimediale condiviso viene ridotto e la melodia compensata. Il ripristino rispetta le modifiche manuali.",13,muted),0);
+        Button choose=button(WaitingScore.NAMES[WaitingScore.valid(prefs.getInt("waiting_tune",0))]+"  ›",false,()->{});
+        choose.setOnClickListener(v->chooseMusic(choose));
+        add(features,choose,8);line(features);
         addSwitch(features,"Schermo nero durante gli annunci","Mostra “Pubblicità in corso...” e lascia visibile e toccabile il pulsante Salta.","black_ad_screen",true);line(features);
-        addSwitch(features,"Ritaglio neutro","Anteprima in bianco e nero quando disponibile. Su Android 11–13 oscura l’area di ricerca e lascia leggibile Salta.","mono_cutout",true);line(features);
+        addSwitch(features,"Ritaglio neutro","Filtro scuro adattivo. Scala di grigi sulle anteprime compatibili, contrasto ripristinato per AI Vision.","mono_cutout",true);line(features);
         Switch vision=toggle("AI Vision · riconoscimento visivo");
         boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
         vision.setOnCheckedChangeListener((b1,checked)->{
@@ -183,6 +187,39 @@ public class MainActivity extends Activity {
         }
         if(notificationStatus!=null)notificationStatus.setText(!bound?"Notifica: servizio non collegato":!notificationsEnabled()?"Notifica: permesso o canale disattivato":ControlReceiver.STOPPED.equals(mode)?"Notifica: servizio interrotto":SkipNotification.posted(this)?"Notifica: pubblicata da Android":prefs.getString("notification_status","Notifica: in attesa di pubblicazione"));
     }
+    private WaitingMusic sample;
+    private final android.os.Handler previewHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private void stopSample(){
+        previewHandler.removeCallbacksAndMessages(null);
+        if(sample!=null){sample.close();sample=null;}
+    }
+    private void chooseMusic(Button choose){
+        int selected=WaitingScore.valid(prefs.getInt("waiting_tune",0));
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("Musica d’attesa")
+            .setSingleChoiceItems(WaitingScore.NAMES,selected,(d,index)->playSample(index))
+            .setPositiveButton("Salva",(d,which)->{
+                int index=WaitingScore.valid(((android.app.AlertDialog)d).getListView().getCheckedItemPosition());
+                prefs.edit().putInt("waiting_tune",index).apply();
+                choose.setText(WaitingScore.NAMES[index]+"  ›");
+            }).setNegativeButton("Annulla",null).setNeutralButton("Ferma",null).create();
+        dialog.setOnDismissListener(d->stopSample());
+        dialog.show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->stopSample());
+    }
+    private void playSample(int index){
+        stopSample();
+        sample=new WaitingMusic(this,index,true);
+        long start=android.os.SystemClock.elapsedRealtime();
+        previewHandler.post(new Runnable(){
+            public void run(){
+                long now=android.os.SystemClock.elapsedRealtime();
+                if(sample==null||now-start>=12000){stopSample();return;}
+                sample.update(true,now);previewHandler.postDelayed(this,150);
+            }
+        });
+    }
+    @Override protected void onPause(){stopSample();super.onPause();}
     private void showLogs(){
         String entries=Diagnostics.read(this);
         new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Registro attività",entries.isEmpty()?"Nessun evento registrato. Apri YouTube e riprova.":entries)

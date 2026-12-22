@@ -141,7 +141,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Ritaglio compatto adattivo, anteprima neutra e musica di attesa opzionale." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Ritaglio adattivo sul tasto Salta, filtro scuro, cinque melodie con anteprima e riduzione compensata del volume multimediale." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

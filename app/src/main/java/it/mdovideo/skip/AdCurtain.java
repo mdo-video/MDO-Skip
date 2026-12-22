@@ -25,14 +25,19 @@ final class AdCurtain {
         if(window!=id)return;
         visual=new Rect(box);
         visualAt=SystemClock.elapsedRealtime();
-        if(view!=null)view.setHole(padded(box));
+        if(view!=null)view.setHole(padded(box,true));
     }
-    private Rect padded(Rect b){
+    private Rect padded(Rect b,boolean ocr){
         Rect r=new Rect(b);
-        int margin=Math.max(4,Math.round(service.getResources().getDisplayMetrics().density*3));
+        int margin=Math.max(2,Math.round(service.getResources().getDisplayMetrics().density*2));
+        if(!ocr&&!lastPlayer.isEmpty()){
+            float density=service.getResources().getDisplayMetrics().density;
+            int w=Math.min(b.width(),Math.round(128*density)),height=Math.min(b.height(),Math.round(52*density));
+            r.set(b.centerX()-w/2,b.centerY()-height/2,b.centerX()+(w+1)/2,b.centerY()+(height+1)/2);
+        }
         r.inset(-margin,-margin);
         // OCR often returns the word alone, excluding the arrow and pill padding.
-        if(b.width()>b.height()*2){
+        if(ocr&&b.width()>b.height()*2){
             r.left-=b.height()/4;
             r.right+=b.height();
             r.inset(0,-b.height()/4);
@@ -49,8 +54,8 @@ final class AdCurtain {
         }
         if(!policy.update(true,true,ad,now)||app.isEmpty()){remove();return;}
         Rect hole=new Rect();
-        if(button!=null&&!button.isEmpty())hole=padded(button);
-        else if(visual!=null&&AdCurtainPolicy.fresh(visualAt,now))hole=padded(visual);
+        if(button!=null&&!button.isEmpty())hole=padded(button,false);
+        else if(visual!=null&&AdCurtainPolicy.fresh(visualAt,now))hole=padded(visual,true);
         else if(legacyOcr){
             // Android 11–13 captures include our mask. Leave the search area
             // open until the first label has been read, without flashing the ad.
@@ -75,23 +80,28 @@ final class AdCurtain {
         }
         if(!view.area.equals(app)){view.area.set(app);view.invalidate();}
         view.setHole(hole);
-        boolean dim=mono&&legacyOcr&&button==null&&(visual==null||!AdCurtainPolicy.fresh(visualAt,now));
-        if(view.dim!=dim){view.dim=dim;view.invalidate();}
+        boolean searching=legacyOcr&&button==null&&(visual==null||!AdCurtainPolicy.fresh(visualAt,now));
+        // A faint sensor region preserves OCR coverage while only the detected control is highlighted.
+        int transmission=searching?12:mono?112:255;
+        if(view.transmission!=transmission){view.transmission=transmission;view.invalidate();}
         h.removeCallbacks(expire);
         h.postDelayed(expire,1800);
     }
     // On older tablets the screenshot includes our overlay. Boost the live
     // search patch for recognition without altering any on-screen controls.
     Bitmap frame(int id,Bitmap source,Rect bounds){
-        if(!mono||view==null||window!=id||view.hole.isEmpty())return source;
+        if(view==null||(!mono&&view.transmission==255)||window!=id||view.hole.isEmpty())return source;
         Rect local=new Rect(view.hole);local.offset(-bounds.left,-bounds.top);
         if(!local.intersect(0,0,source.getWidth(),source.getHeight()))return source;
-        if(!view.dim&&Build.VERSION.SDK_INT<34)return source;
+
         Bitmap patch=Bitmap.createBitmap(local.width(),local.height(),Bitmap.Config.ARGB_8888);
         Paint p=new Paint();
         ColorMatrix color=new ColorMatrix();color.setSaturation(0);
-        if(view.dim)color.postConcat(new ColorMatrix(new float[]{
-            4,0,0,0,-36, 0,4,0,0,-36, 0,0,4,0,-36, 0,0,0,1,0}));
+        if(Build.VERSION.SDK_INT<34){
+            float g=255f/view.transmission;
+            color.postConcat(new ColorMatrix(new float[]{
+                g,0,0,0,0, 0,g,0,0,0, 0,0,g,0,0, 0,0,0,1,0}));
+        }
         p.setColorFilter(new ColorMatrixColorFilter(color));
         new Canvas(patch).drawBitmap(source,local,new Rect(0,0,local.width(),local.height()),p);
         if(Build.VERSION.SDK_INT>=34){view.gray=patch;view.invalidate();return source;}
@@ -113,7 +123,7 @@ final class AdCurtain {
     }
     private final class Mask extends View {
         Bitmap gray;
-        boolean dim;
+        int transmission=255;
         final Rect area=new Rect(),hole=new Rect();
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path path=new Path();
@@ -136,12 +146,12 @@ final class AdCurtain {
             c.clipRect(area);
             if(!hole.isEmpty()){
                 path.reset();
-                float radius=hole.height()*.28f;
+                float radius=hole.height()*.34f;
                 path.addRoundRect(hole.left,hole.top,hole.right,hole.bottom,radius,radius,Path.Direction.CW);
                 c.save();
                 c.clipPath(path);
-                if(dim)c.drawColor(0xbf0c0c0c);
-                else if(mono&&gray!=null)c.drawBitmap(gray,null,hole,null);
+                if(mono&&gray!=null)c.drawBitmap(gray,null,hole,null);
+                if(transmission<255)c.drawColor(Color.argb(255-transmission,0,0,0));
                 c.restore();
                 c.clipOutPath(path);
             }
