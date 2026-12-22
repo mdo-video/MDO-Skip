@@ -207,12 +207,13 @@ public class SkipService extends AccessibilityService {
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         SafePlaybackSettings.migrate(prefs);
         adAudio=new AdAudio(this);
+        if(prefs.getBoolean("waiting_music",false))updateAdSound(false,SystemClock.elapsedRealtime());
         if(curtain!=null)curtain.stop();
         curtain=new AdCurtain(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
         screenWasReady=screenReady();lastScan=-1;clearGesture();
-        Diagnostics.add(this,"Servizio connesso (0.9.18)");
+        Diagnostics.add(this,"Servizio connesso (0.9.19)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -255,6 +256,17 @@ public class SkipService extends AccessibilityService {
     }
     private void saveMode(){String mode=fullscreen.mode();if(!mode.equals(prefs.getString(MODE_KEY,"unknown")))prefs.edit().putString(MODE_KEY,mode).apply();}
     private boolean wakeWaiting(){return wakeRecovery&&fullscreen.wanted();}
+    private void updateAdSound(boolean audioAd,long now){
+        boolean withMusic=prefs.getBoolean("waiting_music",false);
+        boolean muteEnabled=prefs.getBoolean("mute_ads",true);
+        if(adAudio!=null)adAudio.update(muteEnabled&&!withMusic,true,audioAd,now);
+        int chosen=WaitingScore.valid(prefs.getInt("waiting_tune",0));
+        if(withMusic&&(music==null||melody!=chosen)){
+            if(music!=null)music.close();
+            melody=chosen;music=new WaitingMusic(this,chosen,false);
+        }
+        if(music!=null)music.update(withMusic&&audioAd,now);
+    }
     // Let the overlay draw before a full walk of the watch page and its comments.
     private void earlyCurtain(AccessibilityEvent event){
         AccessibilityNodeInfo source=null,root=null;
@@ -273,8 +285,12 @@ public class SkipService extends AccessibilityService {
             Rect region=visionWindow==root.getWindowId()&&visualArea!=null&&app.contains(visualArea)
                     ?new Rect(visualArea):app;
             boolean legacy=android.os.Build.VERSION.SDK_INT<34&&prefs.getBoolean("skip",true)&&prefs.getBoolean("vision",false);
+            long signal=SystemClock.elapsedRealtime();
             curtain.update(root.getWindowId(),true,app,region,null,legacy,
-                    prefs.getBoolean("mono_cutout",true),SystemClock.elapsedRealtime());
+                    prefs.getBoolean("mono_cutout",true),signal);
+            updateAdSound(true,signal);
+            Diagnostics.add(this,"Avvio annuncio · evento Android ricevuto da "+
+                    Math.max(0,SystemClock.uptimeMillis()-event.getEventTime())+" ms · audio e nero richiesti");
         }catch(RuntimeException ignored){
             // A disappearing source is common on player changes. Continue with the normal scan.
         }finally{
@@ -802,15 +818,9 @@ public class SkipService extends AccessibilityService {
                     curtain.update(root.getWindowId(),playerAd,app,region,target,legacy,prefs.getBoolean("mono_cutout",true),now);
                 }else curtain.stop();
             }
-            if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.18 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
+            if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.19 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
             boolean audioAd=playerAd||(lastVisualAd>=0&&now-lastVisualAd<900);
-            if(adAudio!=null)adAudio.update(muteEnabled&&!withMusic,true,audioAd,now);
-            int chosen=WaitingScore.valid(prefs.getInt("waiting_tune",0));
-            if(withMusic&&(music==null||melody!=chosen)){
-                if(music!=null)music.close();
-                melody=chosen;music=new WaitingMusic(this,chosen,false);
-            }
-            if(music!=null)music.update(withMusic&&audioAd,now);
+            updateAdSound(audioAd,now);
             boolean allowed=skipEnabled;
             report("YT | "+(fullNow?"fullscreen":fullscreen.pending()?"ripristino fullscreen in attesa":landscape?"orizzontale":"normale")+" | "+(ad?"annuncio":"nessun annuncio")+" | "+(skip!=null?"Salta riconosciuto "+(allowed?"(attivo)":"(disattivato)"):disabledSkip?"Salta trovato ma disabilitato":shortSeen?"Salta senza contesto annuncio":"Salta assente")+" | nodi "+nodes.size());
             Rect nextVisionPlayer=null;

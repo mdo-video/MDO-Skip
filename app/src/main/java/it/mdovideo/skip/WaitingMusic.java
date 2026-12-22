@@ -21,6 +21,7 @@ final class WaitingMusic {
     private final boolean preview;
     private int original=-1,applied=-1,route=-1;
     private boolean adjusted;
+    private int routeTries;
     private final Runnable adjust=this::adjustOutput;
     private static final int RATE=16000;
     private final Runnable timeout=this::stop;
@@ -39,7 +40,7 @@ final class WaitingMusic {
         if(since<0)since=now;
         if(now-since>=120000){blocked=true;release();return;}
         short[] pcm=cache.get(tune);
-        if(blocked||manager==null||pcm==null||now-since<300)return;
+        if(blocked||manager==null||pcm==null)return;
         h.removeCallbacks(timeout);h.postDelayed(timeout,1600);
         if(track!=null){
             if(applied>=0)try{
@@ -71,14 +72,18 @@ final class WaitingMusic {
             }
             next.setVolume(1f/3);
             next.play();
-            if(!preview&&!adjusted)h.postDelayed(adjust,80);
+            if(!preview&&!adjusted)adjustOutput();
         }catch(RuntimeException e){blocked=true;release();}
     }
     private void adjustOutput(){
         if(track==null||preview||adjusted||android.os.Build.VERSION.SDK_INT<28)return;
-        adjusted=true;
         try{
             AudioDeviceInfo device=track.getRoutedDevice();
+            if(device==null&&routeTries++<5){
+                h.postDelayed(adjust,16);
+                return;
+            }
+            adjusted=true;
             if(device==null||manager.isVolumeFixed()||manager.getMode()!=AudioManager.MODE_NORMAL)return;
             int stream=AudioManager.STREAM_MUSIC;
             int current=manager.getStreamVolume(stream);
@@ -106,6 +111,6 @@ final class WaitingMusic {
         if(track!=null){try{track.release();}catch(RuntimeException ignored){}track=null;}
         if(focus!=null){try{manager.abandonAudioFocusRequest(focus);}catch(RuntimeException ignored){}focus=null;}
     }
-    void stop(){adjusted=false;h.removeCallbacks(timeout);release();since=-1;blocked=false;}
+    void stop(){routeTries=0;adjusted=false;h.removeCallbacks(timeout);release();since=-1;blocked=false;}
     void close(){closed=true;stop();}
 }
