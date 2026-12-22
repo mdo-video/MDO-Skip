@@ -22,6 +22,19 @@ final class ReportPolicy {
         "|Tocco OCR (?:inviato|rifiutato)|Pulsante scomparso dopo il tentativo"+
         "|Controllo cambiato o disabilitato, nuova lettura|Nessun pulsante accessibile · OCR (?:abilitato|spento)"+
         "|Conto alla rovescia o pulsante disabilitato|OCR · attendo seconda lettura|OCR · area disabilitata o conto alla rovescia)");
+    static boolean drive(String authority){
+        return "com.google.android.apps.docs.storage".equals(authority)
+            ||"com.google.android.apps.docs.storage.legacy".equals(authority);
+    }
+    static boolean shouldWrite(boolean force,long revision,long sent,boolean error){
+        return force||revision!=sent||error;
+    }
+    static boolean validReport(String data){
+        if(data==null)return false;
+        if(data.trim().equals("MDO Skip | In attesa del primo invio dal tablet"))return true;
+        int end=data.indexOf('\n');
+        return end>0&&end<120&&data.substring(0,end).matches("MDO Skip [0-9.]+ \\| UTC \\| [0-9T:Z.\\-]+");
+    }
     static String safe(String event){
         if(event==null||event.length()>250)return null;
         if(event.startsWith("AutoSkip · ")){

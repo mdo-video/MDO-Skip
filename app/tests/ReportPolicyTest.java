@@ -1,6 +1,13 @@
 package it.mdovideo.skip;
 public class ReportPolicyTest {
     public static void main(String[] args){
+        if(!ReportPolicy.shouldWrite(true,1,1,false)||ReportPolicy.shouldWrite(false,1,1,false)
+                ||!ReportPolicy.shouldWrite(false,1,1,true)||!ReportPolicy.shouldWrite(false,2,1,false))throw new AssertionError();
+        if(!ReportPolicy.drive("com.google.android.apps.docs.storage")||ReportPolicy.drive("com.android.providers.downloads.documents")
+                ||ReportPolicy.drive(null)||ReportPolicy.drive("com.google.android.apps.docs.storage.other"))throw new AssertionError();
+        if(!ReportPolicy.validReport("MDO Skip | In attesa del primo invio dal tablet\n")
+                ||!ReportPolicy.validReport("MDO Skip 0.9.24 | UTC | 2026-12-22T17:00:00Z\n")
+                ||ReportPolicy.validReport("MDO Skip appunti\n")||ReportPolicy.validReport(""))throw new AssertionError();
         for(String event:new String[]{"titolo","AutoSkip · email@example.com","Nero · primo disegno dopo 2 ms dalla creazione\naltro","https://example.com",""})
             if(ReportPolicy.safe(event)!=null)throw new AssertionError();
         for(String event:new String[]{"Sessione annuncio | iniziata","AutoSkip · Tablet · Clic accettato · [1,2][3,4]","Preavviso nel player · 2 s","Nero · primo disegno dopo 14 ms dalla creazione"}){

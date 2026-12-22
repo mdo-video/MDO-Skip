@@ -233,35 +233,42 @@ public class MainActivity extends Activity {
     @Override protected void onPause(){stopSample();super.onPause();}
     private static final int CREATE_REPORT=5421;
     private TextView reportStatus;
+    private static final int OPEN_REPORT=5422;
+    private void chooseReport(boolean existing){
+        Intent i=new Intent(existing?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                |Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        if(!existing)i.putExtra(Intent.EXTRA_TITLE,ReportJob.FILE);
+        try{startActivityForResult(i,existing?OPEN_REPORT:CREATE_REPORT);}
+        catch(android.content.ActivityNotFoundException e){reportResult("Selettore file non disponibile.");}
+    }
+    private void reportResult(String message){
+        if(isFinishing()||isDestroyed())return;
+        refreshState();
+        new FluidDialog(this,"MDO SKIP · DRIVE","Esito sincronizzazione",message)
+            .action("Chiudi",true,null).show();
+    }
     private void reportOptions(){
-        if(ReportJob.linked(this)){
-            new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Diagnostica automatica",
-                ReportJob.status(this)+"\n\n"+ReportJob.FILE+" viene aggiornato quando ci sono nuovi eventi, circa ogni 15 minuti con rete disponibile. Android può rinviare la scrittura. Scollegando il file, la copia già salvata rimane nella destinazione scelta.")
-                .action("Sincronizza ora",true,()->{ReportJob.send(this);Toast.makeText(this,"Sincronizzazione richiesta",Toast.LENGTH_SHORT).show();})
-                .action("Scollega",false,()->{ReportJob.disconnect(this);refreshState();})
-                .action("Chiudi",false,null).show();
-            return;
-        }
-        new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Salva su Google Drive",
-            "Scegli Il mio Drive, in una cartella privata, e mantieni il nome "+ReportJob.FILE+". Consenti la scrittura solo su questo file. Verranno salvati gli ultimi eventi tecnici da ora in poi, con orari, tempi di risposta ed esiti di Salta. Nessuna immagine o titolo. Per interrompere usa Scollega.")
-            .action("Scegli destinazione",true,()->{
-                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE,ReportJob.FILE)
-                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                try{startActivityForResult(i,CREATE_REPORT);}
-                catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"Selettore file non disponibile",Toast.LENGTH_LONG).show();}
-            }).action("Annulla",false,null).show();
+        boolean linked=ReportJob.linked(this);
+        FluidDialog d=new FluidDialog(this,"MDO SKIP · DRIVE","Diagnostica automatica",
+            ReportJob.status(this)+"\n\nApri ☰ → Google Drive → Il mio Drive e scegli "+ReportJob.FILE+
+            ". Il registro filtrato sostituirà il contenuto del TXT selezionato. Usa una cartella privata. Il tablet aggiorna il file circa ogni 15 minuti se ci sono novità. La conferma locale precede il caricamento nel cloud.");
+        d.action("Collega TXT su Drive",true,()->chooseReport(true));
+        if(linked){
+            d.action("Sincronizza ora",false,()->{
+                reportStatus.setText("Scrittura in corso…");
+                ReportJob.send(this,this::reportResult);
+            });
+            d.action("Scollega",false,()->{ReportJob.disconnect(this);refreshState();});
+        }else d.action("Crea nuovo TXT su Drive",false,()->chooseReport(false));
+        d.action("Chiudi",false,null).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request!=CREATE_REPORT||result!=RESULT_OK||data==null||data.getData()==null)return;
-        try{
-            ReportJob.connect(this,data.getData());
-            Toast.makeText(this,"File collegato. Prima sincronizzazione richiesta.",Toast.LENGTH_LONG).show();
-        }catch(RuntimeException e){
-            Toast.makeText(this,"Autorizzazione permanente non disponibile. Riprova scegliendo Drive.",Toast.LENGTH_LONG).show();
-        }
-        refreshState();
+        if((request!=CREATE_REPORT&&request!=OPEN_REPORT)||result!=RESULT_OK||data==null||data.getData()==null)return;
+        reportStatus.setText("Controllo del file in corso…");
+        ReportJob.link(this,data.getData(),request==OPEN_REPORT,this::reportResult);
     }
     private void showLogs(){
         String entries=Diagnostics.read(this);

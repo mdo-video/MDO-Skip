@@ -13,12 +13,17 @@ public final class ReportJob extends JobService {
     private static final java.util.concurrent.ExecutorService worker=Executors.newSingleThreadExecutor();
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("report",MODE_PRIVATE);}
     static boolean linked(Context c){return prefs(c).contains("uri");}
+    private static boolean drive(Uri uri){
+        return ReportPolicy.drive(uri.getAuthority());
+    }
     static String status(Context c){
         SharedPreferences p=prefs(c);
         if(!linked(c))return "Sincronizzazione disattivata";
-        if(p.getBoolean("error",false))return "Scrittura non riuscita. Riprovo automaticamente. Controlla Drive e le autorizzazioni.";
+        if(!drive(Uri.parse(p.getString("uri",""))))return "Destinazione diversa da Google Drive. Seleziona Collega TXT su Drive.";
+        if(p.getBoolean("error",false))return p.getString("detail","Scrittura non riuscita. Riprova o ricollega il TXT.");
         long when=p.getLong("written",0);
-        return when==0?"Prima scrittura in attesa":"Ultima scrittura sul file · "+android.text.format.DateFormat.format("dd/MM HH:mm",when);
+        if(when>0&&p.getBoolean("verify",false))return "Drive · TXT scritto e riletto sul tablet alle "+android.text.format.DateFormat.format("HH:mm:ss",when);
+        return when==0?"Prima scrittura in attesa":"Google Drive · ultima scrittura sul tablet "+android.text.format.DateFormat.format("dd/MM HH:mm:ss",when);
     }
     static synchronized void record(Context c,String event){
         SharedPreferences p=prefs(c);
@@ -33,25 +38,62 @@ public final class ReportJob extends JobService {
         SharedPreferences p=prefs(c);
         if(!linked(c))return;
         p.edit().remove("data").putLong("revision",p.getLong("revision",0)+1).apply();
-        send(c);
+        send(c,message->{});
     }
-    static synchronized void connect(Context c,Uri uri){
-        if(!"content".equals(uri.getScheme())||linked(c))throw new IllegalArgumentException();
-        c.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        prefs(c).edit().clear().putString("uri",uri.toString()).putLong("revision",1).apply();
-        try{
-            if(!schedule(c,true))throw new IllegalStateException();
-            send(c);
-        }catch(RuntimeException e){disconnect(c);throw e;}
+    private static final int FLAGS=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    private static void release(Context c,Uri uri){
+        try{c.getContentResolver().releasePersistableUriPermission(uri,FLAGS);}catch(RuntimeException ignored){}
+    }
+    interface Result{void done(String message);}
+    static void link(Context context,Uri uri,boolean existing,Result callback){
+        Context c=context.getApplicationContext();
+        if(!"content".equals(uri.getScheme())||!drive(uri)){
+            callback.done("Scegli Google Drive dal menu ☰. Questa destinazione non è riconosciuta come Drive.");return;
+        }
+        try{c.getContentResolver().takePersistableUriPermission(uri,FLAGS);}
+        catch(RuntimeException e){callback.done("Drive non ha concesso accesso permanente in lettura e scrittura. Controlla l’account.");return;}
+        worker.execute(()->{
+            String result;
+            try{
+                if(existing&&!ReportPolicy.validReport(read(c,uri))){
+                    result="File non riconosciuto. Scegli "+FILE+" predisposto su Drive.";
+                }else{
+                    synchronized(ReportJob.class){
+                        SharedPreferences p=prefs(c);
+                        String previous=p.getString("uri",null);
+                        if(!schedule(c,true))throw new IllegalStateException();
+                        p.edit().putString("uri",uri.toString()).putBoolean("verify",true).remove("sent").remove("written").remove("error")
+                            .putLong("revision",p.getLong("revision",0)+1).apply();
+                        if(previous!=null&&!uri.toString().equals(previous))release(c,Uri.parse(previous));
+                    }
+                    result=manual(c,uri.toString());
+                }
+            }catch(Exception e){result=reason(e);}
+            if(!uri.toString().equals(prefs(c).getString("uri",null)))release(c,uri);
+            finish(callback,result);
+        });
+    }
+    private static void finish(Result callback,String result){
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->callback.done(result));
+    }
+    private static String read(Context c,Uri uri)throws IOException{
+        try(InputStream in=c.getContentResolver().openInputStream(uri);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+            if(in==null)throw new IOException();
+            byte[] buf=new byte[4096];int n;
+            while((n=in.read(buf))!=-1){
+                if(bytes.size()+n>131072)throw new IOException();
+                bytes.write(buf,0,n);
+            }
+            return bytes.toString("UTF-8");
+        }
     }
     static synchronized void disconnect(Context c){
         String uri=prefs(c).getString("uri",null);
         prefs(c).edit().clear().apply();
         JobScheduler js=c.getSystemService(JobScheduler.class);
         js.cancel(PERIODIC);js.cancel(NOW);
-        if(uri!=null)try{
-            c.getContentResolver().releasePersistableUriPermission(Uri.parse(uri),Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        }catch(RuntimeException ignored){}
+        if(uri!=null)release(c,Uri.parse(uri));
     }
     private static boolean schedule(Context c,boolean periodic){
         JobInfo.Builder job=new JobInfo.Builder(periodic?PERIODIC:NOW,new ComponentName(c,ReportJob.class))
@@ -59,15 +101,39 @@ public final class ReportJob extends JobService {
         if(periodic)job.setPeriodic(900000L);
         return c.getSystemService(JobScheduler.class).schedule(job.build())==JobScheduler.RESULT_SUCCESS;
     }
-    static void send(Context c){
-        if(linked(c))try{schedule(c,false);}catch(RuntimeException ignored){}
+    static void send(Context context,Result callback){
+        Context c=context.getApplicationContext();
+        String target=prefs(c).getString("uri",null);
+        worker.execute(()->finish(callback,manual(c,target)));
+    }
+    private static String manual(Context c,String target){
+        if(target==null||!target.equals(prefs(c).getString("uri",null)))return "File scollegato";
+        try{
+            writeReport(c,null,target);
+            return status(c);
+        }catch(Exception e){
+            try{if(target.equals(prefs(c).getString("uri",null)))schedule(c,false);}catch(RuntimeException ignored){}
+            return reason(e);
+        }
+    }
+    private static String reason(Exception e){
+        if(e instanceof SecurityException)return "Accesso negato. Ricollega il TXT dal menu Drive.";
+        if(e instanceof FileNotFoundException)return "File non disponibile. Controlla l’account e ricollega il TXT.";
+        if(e instanceof IllegalStateException)return "Android non ha attivato la sincronizzazione periodica.";
+        return "Scrittura non verificata. Controlla rete e Drive ("+e.getClass().getSimpleName()+").";
+    }
+    private static OutputStream open(Context c,Uri uri)throws IOException{
+        try{return c.getContentResolver().openOutputStream(uri,"wt");}
+        catch(FileNotFoundException|IllegalArgumentException|UnsupportedOperationException e){
+            return c.getContentResolver().openOutputStream(uri,"w");
+        }
     }
     private final java.util.Set<JobParameters> active=java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     @Override public boolean onStartJob(JobParameters params){
         active.add(params);
         worker.execute(()->{
             boolean retry=false;
-            try{if(active.contains(params))writeReport(params);}
+            try{if(active.contains(params))writeReport(this,()->active.contains(params),null);}
             catch(Exception e){retry=true;}
             boolean again=retry;
             new android.os.Handler(getMainLooper()).post(()->{if(active.remove(params))jobFinished(params,again);});
@@ -75,31 +141,35 @@ public final class ReportJob extends JobService {
         return true;
     }
     @Override public boolean onStopJob(JobParameters params){active.remove(params);return linked(this);}
-    private void writeReport(JobParameters params)throws Exception{
-        SharedPreferences p=prefs(this);
+    private static void writeReport(Context c,java.util.function.BooleanSupplier valid,String forced)throws Exception{
+        SharedPreferences p=prefs(c);
         String target,body;
         long revision;
         synchronized(ReportJob.class){
             target=p.getString("uri",null);
             revision=p.getLong("revision",0);
-            if(target==null||revision==p.getLong("sent",-1))return;
+            if(target==null||forced!=null&&!forced.equals(target))return;
+            if(!ReportPolicy.shouldWrite(forced!=null,revision,p.getLong("sent",-1),p.getBoolean("error",false)))return;
             body=p.getString("data","");
         }
         try{
-            String version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+            Uri uri=Uri.parse(target);
+            boolean verify=drive(uri);
+            String version=c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;
             String data="MDO Skip "+version+" | UTC | "+java.time.Instant.now()+"\n"+body;
-            if(!active.contains(params)||!target.equals(p.getString("uri",null)))return;
-            try(OutputStream out=getContentResolver().openOutputStream(Uri.parse(target),"wt")){
+            if(valid!=null&&!valid.getAsBoolean()||!target.equals(p.getString("uri",null)))return;
+            try(OutputStream out=open(c,uri)){
                 if(out==null)throw new IOException();
                 out.write(data.getBytes(StandardCharsets.UTF_8));
             }
+            if(verify&&p.getBoolean("verify",false)&&!data.equals(read(c,uri)))throw new IOException();
             synchronized(ReportJob.class){
                 if(target.equals(p.getString("uri",null)))p.edit().putLong("sent",revision)
                     .putLong("written",System.currentTimeMillis()).putBoolean("error",false).apply();
             }
         }catch(Exception e){
             synchronized(ReportJob.class){
-                if(target.equals(p.getString("uri",null)))p.edit().putBoolean("error",true).apply();
+                if(target.equals(p.getString("uri",null)))p.edit().putBoolean("error",true).putString("detail",reason(e)).apply();
             }
             throw e;
         }
