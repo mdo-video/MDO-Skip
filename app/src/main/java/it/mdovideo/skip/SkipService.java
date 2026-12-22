@@ -117,6 +117,14 @@ public class SkipService extends AccessibilityService {
     private final AdSessionPolicy adSession=new AdSessionPolicy();
     private long lastVision=-1,playerAdSince=-1,lastVisualAd=-1;
     private boolean visionAllowed;
+    private Rect tabletHeader;
+    private boolean tabletControl(Rect b){
+        return tabletHeader!=null&&TabletAd.inVideo(tabletHeader.left,tabletHeader.centerY(),
+            b.centerX(),b.centerY(),b.width(),b.height());
+    }
+    private static boolean tabletLabel(AccessibilityNodeInfo n){
+        return !TabletAd.control(label(n.getText())).isEmpty()||!TabletAd.control(label(n.getContentDescription())).isEmpty();
+    }
     private int visionWindow=-1;
     private long lastSkip=-1,lastRestore=-1,lastYouTube=-1;
     private long observedAt=-1,lastReveal=-1,lastAdEvidence=-1;
@@ -198,7 +206,7 @@ public class SkipService extends AccessibilityService {
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
         screenWasReady=screenReady();lastScan=-1;clearGesture();
-        Diagnostics.add(this,"Servizio connesso (0.9.8)");
+        Diagnostics.add(this,"Servizio connesso (0.9.12)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -354,8 +362,8 @@ public class SkipService extends AccessibilityService {
     private static boolean waiting(AccessibilityNodeInfo n){
         return SkipPriority.countdown(label(n.getText()),label(n.getContentDescription()),id(n));
     }
-    private static boolean candidate(AccessibilityNodeInfo n){
-        return skipId(id(n))||shortSkipNode(n)||fullSkipNode(n);
+    private boolean candidate(AccessibilityNodeInfo n){
+        return skipId(id(n))||shortSkipNode(n)||fullSkipNode(n)||tabletHeader!=null&&tabletControl(bounds(n))&&tabletLabel(n);
     }
     // A compact ad overlay can be a sibling of the video, beyond a large comments tree.
     private void findDetached(AccessibilityNodeInfo root,ArrayList<AccessibilityNodeInfo> nodes){
@@ -400,7 +408,7 @@ public class SkipService extends AccessibilityService {
         boolean compact=compactButton(b,screen);
         boolean action=actionNode(n);
         boolean explicit=fullSkipNode(n)||AutoSkip.adId(id(n));
-        boolean named=shortSkipNode(n)||fullSkipNode(n);
+        boolean named=shortSkipNode(n)||fullSkipNode(n)||tabletControl(b)&&tabletLabel(n);
         if(!compact&&!(action&&Rect.intersects(b,screen)&&(explicit||named&&evidence)))return 0;
         boolean inPlayer=playerAncestor(n);
         boolean near=nearPlayer(geometry,b,screen);
@@ -409,7 +417,7 @@ public class SkipService extends AccessibilityService {
         boolean overlay=shortButton&&inside(geometry,b)&&b.centerX()>=geometry.centerX()&&b.centerY()>=geometry.centerY();
         boolean context=SkipPriority.context(evidence,false,adSession.active(),marker,near,overlay,inPlayer);
         // YouTube sometimes puts a standalone Salta button below the video with no ad badge.
-        boolean detached=shortButton&&compact&&media&&(action||enclosingButton(n,b,screen));
+        boolean detached=tabletControl(b)&&tabletLabel(n)||shortButton&&compact&&media&&(action||enclosingButton(n,b,screen));
         return AutoSkip.rank(explicit,named,action,context,detached,n.isEnabled(),false);
     }
     private boolean disabledParent(AccessibilityNodeInfo n,Rect screen){
@@ -446,7 +454,10 @@ public class SkipService extends AccessibilityService {
         }
         Rect current=bounds(node);
         boolean retry=autoSkip.confirming();
-        boolean nativeClick=step==AutoSkip.Step.CLICK&&actionClick(node);
+        boolean tablet=tabletControl(current)&&tabletLabel(node);
+        // An accessibility parent may be the whole playback surface. Use only the label itself here.
+        boolean nativeClick=step==AutoSkip.Step.CLICK&&(tablet?
+            actionNode(node)&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK):actionClick(node));
         boolean sent=nativeClick;
         if(!sent&&compactButton(current,screen)&&sameWindow(window)&&node.refresh()
                 &&node.getWindowId()==window&&current.equals(bounds(node))&&!disabledParent(node,screen)
@@ -455,7 +466,7 @@ public class SkipService extends AccessibilityService {
         lastSkip=at;
         if(sent){lastAdAction=at;adSession.action(at);lastVisualAd=-1;}
         String result=nativeClick?"Clic accettato":sent?"Tocco inviato":"Comando rifiutato";
-        traceSkip((retry?"Ancora visibile · ":"")+result+" · "+current.toShortString(),current,sent?0xff33e898:0xffff5656);
+        traceSkip((tablet?"Tablet · ":"")+(retry?"Ancora visibile · ":"")+result+" · "+current.toShortString(),current,sent?0xff33e898:0xffff5656);
         schedule(85);
     }
     private static boolean actionClick(AccessibilityNodeInfo n){
@@ -576,6 +587,7 @@ public class SkipService extends AccessibilityService {
         ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();ArrayList<AccessibilityNodeInfo> nodes=new ArrayList<>();q.add(root);
         AccessibilityNodeInfo skip=null,enter=null,exitNode=null,player=null,reveal=null,toggleNode=null,surface=null,playNode=null;
         Rect playerBounds=null,screen=screenBounds(),disabledBounds=null,surfaceBounds=null;
+        tabletHeader=null;
         boolean playing=false,paused=false;
         boolean ad=false,playerAd=false,exit=false,shortSeen=false,disabledSkip=false;
         AdCurtainPolicy.Timer adTimer=null;
@@ -586,6 +598,10 @@ public class SkipService extends AccessibilityService {
                 AccessibilityNodeInfo n=q.removeFirst();nodes.add(n);
                 if(n.isVisibleToUser()){
                     if(adMarker(n)||fullSkipNode(n))ad=true;
+                    if(screen.width()>screen.height()&&(TabletAd.sponsor(label(n.getText()))||TabletAd.sponsor(label(n.getContentDescription())))){
+                        Rect badge=bounds(n);
+                        if(TabletAd.heading(screen.width(),screen.height(),badge.left,badge.centerY()))tabletHeader=badge;
+                    }
                     String ni=id(n);
                     adTimer=AdCurtainPolicy.prefer(adTimer,AdCurtainPolicy.parse(ni,label(n.getText())));
                     adTimer=AdCurtainPolicy.prefer(adTimer,AdCurtainPolicy.parse(ni,label(n.getContentDescription())));
@@ -731,16 +747,16 @@ public class SkipService extends AccessibilityService {
             if(vision!=null&&visionWindow!=root.getWindowId())vision.reset();
             boolean hold=SkipPriority.holdPlayer(allowed,skip!=null,playerAd,adPresentation,
                     disabledSkip&&(ad||recentAd||resizing),lastSkip<0?-1:now-lastSkip);
-            if(vision!=null&&!java.util.Objects.equals(visualArea,geometry))vision.reset();
+            if(vision!=null&&tabletHeader==null&&!java.util.Objects.equals(visualArea,geometry))vision.reset();
             visualArea=geometry==null?null:new Rect(geometry);
             visionPlayer=nextVisionPlayer;blockedSkip=disabledBounds;
             visionAllowed=allowed&&(skip==null||autoSkip.needsVision())&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
             // No curtain, no grace period, no waiting for OCR before a native skip.
-            if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=(playerAd||recentAd||small||resizing?300:750))&&(lastSkip<0||now-lastSkip>310)){
+            if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=(playerAd||recentAd||small||resizing||tabletHeader!=null?520:750))&&(lastSkip<0||now-lastSkip>310)){
                 lastVision=now;
                 if(vision==null)vision=new VisionEngine(this);
-                vision.capture(visionWindow,playerAd||recentAd||adPresentation||ad&&geometry!=null,visionPlayer);
+                vision.capture(visionWindow,playerAd||recentAd||adPresentation||ad&&geometry!=null,tabletHeader);
             }else if(!visionAllowed&&vision!=null)vision.reset();
             if(allowed&&skip!=null){
                 driveSkip(skip,root.getWindowId(),screen,geometry,evidence,ad,media);

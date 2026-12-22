@@ -43,6 +43,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -cp /tmp/mdo-tests -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AutoSkip.java app/tests/AutoSkipTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.AutoSkipTest
+      - name: Test tablet sponsored side panel
+        run: |
+          javac -encoding UTF-8 -cp /tmp/mdo-tests -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/TabletAd.java app/tests/TabletAdTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.TabletAdTest
       - name: Test black ad screen policy
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdCurtainPolicy.java app/tests/AdCurtainPolicyTest.java
@@ -133,7 +137,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Nuovo AutoSkip per player ridotto e intero, verifica dei tentativi e diagnostica visiva facoltativa nel registro attività." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Riconoscimento Salta con video a sinistra e pannello sponsorizzato a destra. Zoom locale con AI Vision attiva." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

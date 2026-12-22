@@ -21,12 +21,13 @@ final class VisionEngine {
     private final TextRecognizer recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
     private boolean busy,closed;
     private int generation;
-    private Rect previous;
+    private Rect previous,ocrHeader;
+    private long headerAt;
     private int previousWindow=-1;
     private long previousAt;
     private String lastStatus="";
     VisionEngine(SkipService service){this.service=service;shared=new SharedMdoAi(service);}
-    void reset(){generation++;previous=null;previousWindow=-1;previousLabel="";shared.reset();}
+    void reset(){ocrHeader=null;generation++;previous=null;previousWindow=-1;previousLabel="";shared.reset();}
     void close(){closed=true;reset();shared.close();recognizer.close();}
     private void report(String text){if(!text.equals(lastStatus)){lastStatus=text;Diagnostics.add(service,"AI Vision | "+text);}}
     private Rect windowBounds(int id){
@@ -42,7 +43,7 @@ final class VisionEngine {
         // Caller independently verifies active YouTube root and window ID.
         return found;
     }
-    void capture(int id,boolean adHint,Rect playerHint){
+    void capture(int id,boolean adHint,Rect header){
         if(Build.VERSION.SDK_INT<30||busy||closed||!service.visionStillAllowed(id))return;
         Rect bounds=windowBounds(id);
         if(bounds==null||bounds.isEmpty()){report("Finestra YouTube non disponibile");return;}
@@ -52,7 +53,7 @@ final class VisionEngine {
             @Override public void onFailure(int code){
                 service.endLegacyCurtainCapture(token);
                 busy=false;if(closed||epoch!=generation)return;
-                previous=null;report("Schermata non disponibile (codice "+code+")");
+                if(code!=AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT)previous=null;report("Schermata non disponibile (codice "+code+")");
             }
             @Override public void onSuccess(AccessibilityService.ScreenshotResult result){
                 service.endLegacyCurtainCapture(token);
@@ -80,9 +81,12 @@ final class VisionEngine {
                     }
                     if(copy==null){busy=false;return;}
                     Rect area=new Rect(bounds);
-                    if(playerHint!=null){
-                        Rect crop=new Rect(playerHint);
-                        if(crop.intersect(bounds)&&crop.width()>0&&crop.height()>0)area=crop;
+                    Rect anchor=header!=null?header:(SystemClock.elapsedRealtime()-headerAt<2600?ocrHeader:null);
+                    if(anchor!=null&&bounds.width()>bounds.height()){
+                        int divider=anchor.left-bounds.left;
+                        int y=anchor.centerY();
+                        Rect crop=new Rect(bounds.left+divider/2,y+divider/6,anchor.left,y+divider*9/16);
+                        if(crop.intersect(bounds)&&crop.width()>50&&crop.height()>40)area=crop;
                     }
                     Rect relative=new Rect(area);relative.offset(-bounds.left,-bounds.top);
                     if(relative.left!=0||relative.top!=0||relative.width()!=copy.getWidth()||relative.height()!=copy.getHeight()){
@@ -90,10 +94,15 @@ final class VisionEngine {
                         if(cropped!=copy){copy.recycle();copy=cropped;}
                     }
                     final Rect origin=new Rect(area);
+                    final boolean zoom=!area.equals(bounds);
+                    if(zoom&&copy.getWidth()<1280){
+                        Bitmap enlarged=Bitmap.createScaledBitmap(copy,copy.getWidth()*2,copy.getHeight()*2,true);
+                        if(enlarged!=copy){copy.recycle();copy=enlarged;}
+                    }
                     Bitmap image=copy;
                     recognizer.process(InputImage.fromBitmap(image,0))
                       .addOnSuccessListener(service.getMainExecutor(),text->{
-                          if(!closed&&epoch==generation&&service.visionStillAllowed(id))analyze(text,id,origin,bounds,image.getWidth(),image.getHeight(),adHint);
+                          if(!closed&&epoch==generation&&service.visionStillAllowed(id))analyze(text,id,origin,bounds,image.getWidth(),image.getHeight(),adHint,zoom);
                       })
                       .addOnFailureListener(service.getMainExecutor(),e->{if(!closed&&epoch==generation)report("Errore riconoscimento locale: "+e.getClass().getSimpleName());})
                       .addOnCompleteListener(service.getMainExecutor(),task->{image.recycle();busy=false;});
@@ -112,13 +121,18 @@ final class VisionEngine {
         if(token!=0)new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(request,120);
         else request.run();
     }
-    private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint){
+    private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint,boolean zoom){
         Rect button=null,ambiguous=null;String candidateLabel="",ambiguousLabel="";int candidates=0,ambiguousCount=0;boolean ad=false;
         for(Text.TextBlock block:result.getTextBlocks()){
             for(Text.Line line:block.getLines()){
                 String t=SkipService.label(line.getText());Rect box=line.getBoundingBox();
+                if(!zoom&&box!=null&&TabletAd.sponsor(t)&&TabletAd.heading(width,height,box.left,box.centerY())){
+                    ocrHeader=new Rect(box);ocrHeader.offset(origin.left,origin.top);
+                    headerAt=SystemClock.elapsedRealtime();
+                }
                 if(SkipService.adText(t)||SkipService.fullSkip(t))ad=true;
                 if(box==null||box.isEmpty())continue;
+                if(zoom&&!TabletAd.control(t).isEmpty())t=TabletAd.control(t);
                 boolean exact=SkipService.shortSkip(t)||SkipService.fullSkip(t);
                 if(box.width()>width*0.60||box.height()>height*0.24||box.centerY()<height*0.025)continue;
                 if(exact){button=new Rect(box);candidateLabel=t;candidates++;}
@@ -130,17 +144,26 @@ final class VisionEngine {
         if(candidates==0&&ambiguousCount==1&&ambiguous!=null&&(ad||adHint)&&shared.confirms(ambiguousLabel)){
             button=ambiguous;candidateLabel=ambiguousLabel;candidates=1;
         }
-        boolean overlay=false;
+        if(zoom&&button!=null){
+            button.set(TabletAd.fromZoom(button.left,origin.width(),width),TabletAd.fromZoom(button.top,origin.height(),height),
+                       TabletAd.fromZoom(button.right,origin.width(),width),TabletAd.fromZoom(button.bottom,origin.height(),height));
+            if(button.isEmpty()||!TabletAd.inVideo(origin.right-window.left,origin.top-(origin.right-window.left)/6,
+                    origin.left-window.left+button.centerX(),origin.top+button.centerY(),button.width(),button.height())
+                    ||!(SkipService.fullSkip(candidateLabel)||candidateLabel.equals("salta")||candidateLabel.equals("skip"))){
+                previous=null;report("Tablet · controllo fuori area o testo incerto");return;
+            }
+        }
+        boolean overlay=zoom;
         if(candidates==1&&button!=null&&(candidateLabel.equals("salta")||candidateLabel.equals("skip"))){
             Rect absolute=new Rect(button);
             absolute.offset(origin.left,origin.top);
-            overlay=service.visualOverlay(id,absolute);
+            overlay|=service.visualOverlay(id,absolute);
         }
         if(!(ad||adHint||overlay)||candidates!=1||button==null){previous=null;report(candidates>1?"Più pulsanti possibili: nessun tocco":!(ad||adHint)?"Nessun contesto pubblicitario":"Salta non riconosciuto visivamente");return;}
-        if(ad)service.visionAdEvidence(id);
+        if(ad||zoom)service.visionAdEvidence(id);
         button.offset(origin.left,origin.top);
         long now=SystemClock.elapsedRealtime();
-        if(previous==null||!candidateLabel.equals(previousLabel)||previousWindow!=id||now-previousAt>3500||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
+        if(previous==null||!candidateLabel.equals(previousLabel)||previousWindow!=id||now-previousAt>2000||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
             service.visionPreview(id,button);
             previous=new Rect(button);previousLabel=candidateLabel;previousWindow=id;previousAt=now;report("Salta rilevato: verifica seconda immagine");return;
         }
