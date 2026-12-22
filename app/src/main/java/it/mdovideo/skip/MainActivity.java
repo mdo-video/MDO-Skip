@@ -142,6 +142,9 @@ public class MainActivity extends Activity {
         }),12);
         addSwitch(tools,"Diagnostica visiva","Riquadro verde per un comando inviato, arancione per un controllo in attesa o scartato, rosso se il comando fallisce. Consulta il registro dopo la prova.","skip_debug",false);
         add(tools,button("Registro attività",false,this::showLogs),8);
+        add(tools,button("Diagnostica automatica",false,this::reportOptions),8);
+        reportStatus=text(ReportJob.status(this),13,muted);
+        add(tools,reportStatus,6);
         updater=new Updater(this);
         add(tools,button("Controlla aggiornamenti OTA",false,()->updater.check(true)),8);
         add(root,text("MDO Fluid · Versione "+updater.versionName(),12,muted),18);
@@ -173,6 +176,7 @@ public class MainActivity extends Activity {
         }else if(getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()){openChannel();}else{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
     }
     private void refreshState(){
+        if(reportStatus!=null)reportStatus.setText(ReportJob.status(this));
         if(status==null||run==null)return;
         boolean access=accessEnabled();boolean bound=SkipService.connected;String mode=ControlReceiver.state(prefs);boolean active=access&&bound&&ControlReceiver.RUNNING.equals(mode),paused=access&&bound&&ControlReceiver.PAUSED.equals(mode);
         status.setText(active?"●  Attivo":paused?"●  In pausa":access&&!bound&&!ControlReceiver.STOPPED.equals(mode)?"○  Non collegato":"○  Interrotto");status.setTextColor(active?accent:muted);
@@ -220,13 +224,45 @@ public class MainActivity extends Activity {
         });
     }
     @Override protected void onPause(){stopSample();super.onPause();}
+    private static final int CREATE_REPORT=5421;
+    private TextView reportStatus;
+    private void reportOptions(){
+        if(ReportJob.linked(this)){
+            new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Diagnostica automatica",
+                ReportJob.status(this)+"\n\n"+ReportJob.FILE+" viene aggiornato quando ci sono nuovi eventi, circa ogni 15 minuti con rete disponibile. Android può rinviare la scrittura. Scollegando il file, la copia già salvata rimane nella destinazione scelta.")
+                .action("Sincronizza ora",true,()->{ReportJob.send(this);Toast.makeText(this,"Sincronizzazione richiesta",Toast.LENGTH_SHORT).show();})
+                .action("Scollega",false,()->{ReportJob.disconnect(this);refreshState();})
+                .action("Chiudi",false,null).show();
+            return;
+        }
+        new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Salva su Google Drive",
+            "Scegli Il mio Drive, in una cartella privata, e mantieni il nome "+ReportJob.FILE+". Consenti la scrittura solo su questo file. Verranno salvati gli ultimi eventi tecnici da ora in poi, con orari, tempi di risposta ed esiti di Salta. Nessuna immagine o titolo. Per interrompere usa Scollega.")
+            .action("Scegli destinazione",true,()->{
+                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE,ReportJob.FILE)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try{startActivityForResult(i,CREATE_REPORT);}
+                catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"Selettore file non disponibile",Toast.LENGTH_LONG).show();}
+            }).action("Annulla",false,null).show();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=CREATE_REPORT||result!=RESULT_OK||data==null||data.getData()==null)return;
+        try{
+            ReportJob.connect(this,data.getData());
+            Toast.makeText(this,"File collegato. Prima sincronizzazione richiesta.",Toast.LENGTH_LONG).show();
+        }catch(RuntimeException e){
+            Toast.makeText(this,"Autorizzazione permanente non disponibile. Riprova scegliendo Drive.",Toast.LENGTH_LONG).show();
+        }
+        refreshState();
+    }
     private void showLogs(){
         String entries=Diagnostics.read(this);
         new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Registro attività",entries.isEmpty()?"Nessun evento registrato. Apri YouTube e riprova.":entries)
         .action("Copia registro",true,()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MDO Skip",entries));
-        }).action("Svuota",false,()->new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Svuotare il registro?","Verranno rimossi tutti gli eventi locali.").action("Svuota registro",true,()->Diagnostics.clear(this)).action("Annulla",false,null).show()).action("Chiudi",false,null).show();
+        }).action("Svuota",false,()->new FluidDialog(this,"MDO SKIP · DIAGNOSTICA","Svuotare il registro?","Verranno rimossi gli eventi locali. Se collegato, anche il file sincronizzato verrà svuotato alla prossima scrittura.").action("Svuota registro",true,()->Diagnostics.clear(this)).action("Annulla",false,null).show()).action("Chiudi",false,null).show();
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(ControlReceiver.INSTALL.equals(i.getAction())&&updater!=null){i.setAction(null);updater.checkAndDownload();}}
     @Override protected void onResume(){super.onResume();refreshState();if(updater!=null)updater.onResume();if(prefs!=null){SkipKeeperService.request(this,prefs);prefs.edit().putLong("notification_refresh",System.nanoTime()).apply();}}

@@ -31,6 +31,10 @@ jobs:
           mkdir -p /tmp/mdo-tests
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdAudioPolicy.java app/tests/AdAudioPolicyTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.AdAudioPolicyTest
+      - name: Test filtered diagnostic reports
+        run: |
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/ReportPolicy.java app/tests/ReportPolicyTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.ReportPolicyTest
       - name: Test fullscreen policy
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/FullscreenPolicy.java app/tests/FullscreenPolicyTest.java
@@ -141,7 +145,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Ritaglio più piccolo e scuro con bordi sfumati. Avvio di nero e audio durante la scansione del player e controllo rapido su preavviso esplicito. Diagnostica del primo disegno." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Diagnostica automatica opzionale. Da Strumenti scegli una volta un file su Drive per sincronizzare solo gli eventi tecnici filtrati." --latest
       - name: Remove temporary signing key
         if: always()
         run: |
