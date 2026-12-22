@@ -96,7 +96,7 @@ public class MainActivity extends Activity {
         add(hero,text("Su Xiaomi/HyperOS: in Batteria scegli Nessuna restrizione e, se presente, abilita l'avvio automatico in background.",13,muted),4);
         addSwitch(hero,"Notifica standard","Alternativa se HyperOS non mostra la vista compatta. I comandi possono richiedere l’espansione.","notification_native",false);
         LinearLayout features=card(root);add(features,bold("Automazione",19,ink),0);
-        addSwitch(features,"Salta annunci","Salta quando il pulsante è disponibile, anche in verticale.","skip",true);line(features);
+        addSwitch(features,"Salta annunci","Cerca il pulsante in tutta la finestra di YouTube, anche con il video ridotto.","skip",true);line(features);
         addSwitch(features,"Mantieni tutto schermo","Ripristina la modalità scelta anche dopo blocco e sblocco del tablet.","fullscreen",true);line(features);
         add(features,button("Modalità video memorizzata",false,()->new FluidDialog(this,"MDO SKIP","La tua scelta ha priorità","Usa questo comando se YouTube non comunica il gesto di entrata o uscita dal fullscreen. La modalità scelta resta memorizzata.").action("Schermo normale",true,()->prefs.edit().putString("preferred_player_mode","normal").putLong("manual_mode_request",System.nanoTime()).apply()).action("Schermo intero",false,()->prefs.edit().putString("preferred_player_mode","full").putLong("manual_mode_request",System.nanoTime()).apply()).action("Annulla",false,null).show()),6);line(features);
         addSwitch(features,"Riprendi dopo lo sblocco","Riprende il video soltanto se era in riproduzione prima del blocco.","resume_after_screen_off",true);line(features);
@@ -122,6 +122,7 @@ public class MainActivity extends Activity {
             Intent i=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/"));i.setPackage("com.google.android.youtube");
             try{startActivity(i);}catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"YouTube non disponibile",Toast.LENGTH_SHORT).show();}
         }),12);
+        addSwitch(tools,"Diagnostica visiva","Riquadro verde per un comando inviato, arancione per un controllo in attesa o scartato, rosso se il comando fallisce. Consulta il registro dopo la prova.","skip_debug",false);
         add(tools,button("Registro attività",false,this::showLogs),8);
         updater=new Updater(this);
         add(tools,button("Controlla aggiornamenti OTA",false,()->updater.check(true)),8);

@@ -39,6 +39,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -cp /tmp/mdo-tests -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/SkipPriority.java app/tests/SkipPriorityTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.SkipPriorityTest
+      - name: Test independent AutoSkip engine
+        run: |
+          javac -encoding UTF-8 -cp /tmp/mdo-tests -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AutoSkip.java app/tests/AutoSkipTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.AutoSkipTest
       - name: Test black ad screen policy
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdCurtainPolicy.java app/tests/AdCurtainPolicyTest.java
@@ -129,7 +133,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Priorità a Salta durante il ridimensionamento del player. Ripristino dello schermo intero dopo lo spot, nel rispetto della scelta manuale." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Nuovo AutoSkip per player ridotto e intero, verifica dei tentativi e diagnostica visiva facoltativa nel registro attività." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

@@ -130,11 +130,18 @@ final class VisionEngine {
         if(candidates==0&&ambiguousCount==1&&ambiguous!=null&&(ad||adHint)&&shared.confirms(ambiguousLabel)){
             button=ambiguous;candidateLabel=ambiguousLabel;candidates=1;
         }
-        if(!(ad||adHint)||candidates!=1||button==null){previous=null;report(candidates>1?"Più pulsanti possibili: nessun tocco":!(ad||adHint)?"Nessun contesto pubblicitario":"Salta non riconosciuto visivamente");return;}
+        boolean overlay=false;
+        if(candidates==1&&button!=null&&(candidateLabel.equals("salta")||candidateLabel.equals("skip"))){
+            Rect absolute=new Rect(button);
+            absolute.offset(origin.left,origin.top);
+            overlay=service.visualOverlay(id,absolute);
+        }
+        if(!(ad||adHint||overlay)||candidates!=1||button==null){previous=null;report(candidates>1?"Più pulsanti possibili: nessun tocco":!(ad||adHint)?"Nessun contesto pubblicitario":"Salta non riconosciuto visivamente");return;}
         if(ad)service.visionAdEvidence(id);
         button.offset(origin.left,origin.top);
         long now=SystemClock.elapsedRealtime();
         if(previous==null||!candidateLabel.equals(previousLabel)||previousWindow!=id||now-previousAt>3500||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
+            service.visionPreview(id,button);
             previous=new Rect(button);previousLabel=candidateLabel;previousWindow=id;previousAt=now;report("Salta rilevato: verifica seconda immagine");return;
         }
         Rect current=windowBounds(id);
