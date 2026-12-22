@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
     }
     private void line(LinearLayout l){View v=new View(this);v.setBackgroundColor(outline);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(8);lp.bottomMargin=dp(8);l.addView(v,lp);}
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);prefs=getSharedPreferences("settings",MODE_PRIVATE);SafePlaybackSettings.migrate(prefs);palette();SkipNotification.ensureChannel(this);
+        super.onCreate(b);ReportJob.resume(this);prefs=getSharedPreferences("settings",MODE_PRIVATE);SafePlaybackSettings.migrate(prefs);palette();SkipNotification.ensureChannel(this);
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
@@ -253,13 +253,14 @@ public class MainActivity extends Activity {
         boolean linked=ReportJob.linked(this);
         FluidDialog d=new FluidDialog(this,"MDO SKIP · DRIVE","Diagnostica automatica",
             ReportJob.status(this)+"\n\nApri ☰ → Google Drive → Il mio Drive e scegli "+ReportJob.FILE+
-            ". Il registro filtrato sostituirà il contenuto del TXT selezionato. Usa una cartella privata. Il tablet aggiorna il file circa ogni 15 minuti se ci sono novità. La conferma locale precede il caricamento nel cloud.");
+            ". Il registro filtrato sostituirà il contenuto del TXT selezionato. Usa una cartella privata. Il tablet aggiorna il file circa ogni 15 minuti se ci sono novità. Dopo almeno due minuti MDO Skip ricontrolla il TXT sul tablet. Solo la lettura da un altro dispositivo conferma il caricamento online.");
         d.action("Collega TXT su Drive",true,()->chooseReport(true));
         if(linked){
             d.action("Sincronizza ora",false,()->{
                 reportStatus.setText("Scrittura in corso…");
                 ReportJob.send(this,this::reportResult);
             });
+            d.action("Crea un altro TXT su Drive",false,()->chooseReport(false));
             d.action("Scollega",false,()->{ReportJob.disconnect(this);refreshState();});
         }else d.action("Crea nuovo TXT su Drive",false,()->chooseReport(false));
         d.action("Chiudi",false,null).show();

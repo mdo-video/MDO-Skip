@@ -9,7 +9,7 @@ import java.util.concurrent.Executors;
 
 public final class ReportJob extends JobService {
     static final String FILE="MDO-Skip-Diagnostica.txt";
-    private static final int PERIODIC=6021,NOW=6022;
+    private static final int PERIODIC=6021,NOW=6022,CHECK=6023;
     private static final java.util.concurrent.ExecutorService worker=Executors.newSingleThreadExecutor();
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("report",MODE_PRIVATE);}
     static boolean linked(Context c){return prefs(c).contains("uri");}
@@ -22,7 +22,9 @@ public final class ReportJob extends JobService {
         if(!drive(Uri.parse(p.getString("uri",""))))return "Destinazione diversa da Google Drive. Seleziona Collega TXT su Drive.";
         if(p.getBoolean("error",false))return p.getString("detail","Scrittura non riuscita. Riprova o ricollega il TXT.");
         long when=p.getLong("written",0);
-        if(when>0&&p.getBoolean("verify",false))return "Drive · TXT scritto e riletto sul tablet alle "+android.text.format.DateFormat.format("HH:mm:ss",when);
+        if(when>0&&p.getBoolean("verify",false))return "TXT verificato sul tablet alle "+android.text.format.DateFormat.format("HH:mm:ss",when)
+            +(p.getBoolean("checked",false)?" · seconda lettura riuscita":" · seconda lettura in attesa")
+            +". Caricamento online da confermare.";
         return when==0?"Prima scrittura in attesa":"Google Drive · ultima scrittura sul tablet "+android.text.format.DateFormat.format("dd/MM HH:mm:ss",when);
     }
     static synchronized void record(Context c,String event){
@@ -62,7 +64,7 @@ public final class ReportJob extends JobService {
                         SharedPreferences p=prefs(c);
                         String previous=p.getString("uri",null);
                         if(!schedule(c,true))throw new IllegalStateException();
-                        p.edit().putString("uri",uri.toString()).putBoolean("verify",true).remove("sent").remove("written").remove("error")
+                        p.edit().putString("uri",uri.toString()).putBoolean("verify",true).remove("localRevision").remove("sent").remove("checked").remove("written").remove("error")
                             .putLong("revision",p.getLong("revision",0)+1).apply();
                         if(previous!=null&&!uri.toString().equals(previous))release(c,Uri.parse(previous));
                     }
@@ -92,7 +94,7 @@ public final class ReportJob extends JobService {
         String uri=prefs(c).getString("uri",null);
         prefs(c).edit().clear().apply();
         JobScheduler js=c.getSystemService(JobScheduler.class);
-        js.cancel(PERIODIC);js.cancel(NOW);
+        js.cancel(PERIODIC);js.cancel(NOW);js.cancel(CHECK);
         if(uri!=null)release(c,Uri.parse(uri));
     }
     private static boolean schedule(Context c,boolean periodic){
@@ -100,6 +102,25 @@ public final class ReportJob extends JobService {
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true);
         if(periodic)job.setPeriodic(900000L);
         return c.getSystemService(JobScheduler.class).schedule(job.build())==JobScheduler.RESULT_SUCCESS;
+    }
+    // Re-arm the existing grant on upgrade, including reports previously marked as sent.
+    static synchronized void resume(Context context){
+        Context c=context.getApplicationContext();
+        SharedPreferences p=prefs(c);
+        String target=p.getString("uri",null);
+        if(target==null||!drive(Uri.parse(target))||!p.getBoolean("verify",false))return;
+        try{
+            JobScheduler scheduler=c.getSystemService(JobScheduler.class);
+            if(scheduler.getPendingJob(PERIODIC)==null)schedule(c,true);
+            if(!p.contains("localRevision")&&scheduler.getPendingJob(NOW)==null)schedule(c,false);
+            else if(!p.getBoolean("checked",false)&&scheduler.getPendingJob(CHECK)==null)later(c);
+        }catch(RuntimeException ignored){}
+    }
+    private static void later(Context c){
+        JobInfo check=new JobInfo.Builder(CHECK,new ComponentName(c,ReportJob.class))
+            .setMinimumLatency(120000L).setPersisted(true)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build();
+        if(c.getSystemService(JobScheduler.class).schedule(check)!=JobScheduler.RESULT_SUCCESS)throw new IllegalStateException();
     }
     static void send(Context context,Result callback){
         Context c=context.getApplicationContext();
@@ -128,12 +149,60 @@ public final class ReportJob extends JobService {
             return c.getContentResolver().openOutputStream(uri,"w");
         }
     }
+    // A seekable descriptor lets Drive commit the complete file on close.
+    // Providers without seek support keep the streaming path.
+    private static void save(Context c,Uri uri,byte[] bytes,boolean seek)throws IOException{
+        if(seek){
+            android.os.ParcelFileDescriptor fd=null;
+            try{fd=c.getContentResolver().openFileDescriptor(uri,"rwt");}
+            catch(FileNotFoundException|IllegalArgumentException|UnsupportedOperationException ignored){}
+            if(fd!=null){
+                try(FileOutputStream file=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)){
+                    file.write(bytes);
+                    file.flush();
+                    file.getFD().sync();
+                    return;
+                }catch(IOException|UnsupportedOperationException failure){
+                    // Some providers expose a pipe even when rwt was accepted.
+                }
+            }
+        }
+        try(OutputStream out=open(c,uri)){
+            if(out==null)throw new IOException();
+            out.write(bytes);out.flush();
+        }
+    }
+    private static void recheck(Context c,java.util.function.BooleanSupplier valid)throws Exception{
+        SharedPreferences p=prefs(c);
+        String target=p.getString("uri",null),header=p.getString("header",null);
+        if(target==null||header==null||!p.getBoolean("verify",false))return;
+        Uri uri=Uri.parse(target);
+        try{
+            try{c.getContentResolver().refresh(uri,null,null);}catch(RuntimeException ignored){}
+            String current=read(c,uri);
+            if(!valid.getAsBoolean()||!target.equals(p.getString("uri",null)))return;
+            if(!current.isEmpty()&&!ReportPolicy.validReport(current))throw new SecurityException();
+            if(!ReportPolicy.matchesCopy(current,header,p.getInt("bytes",-1))){
+                if(p.getBoolean("retried",false))throw new IOException();
+                p.edit().putBoolean("retried",true).apply();
+                writeReport(c,valid,target);
+                return;
+            }
+            p.edit().putBoolean("checked",true).putBoolean("error",false).apply();
+        }catch(Exception e){
+            if(target.equals(p.getString("uri",null)))p.edit().putBoolean("error",true).putString("detail",reason(e)).apply();
+            throw e;
+        }
+    }
     private final java.util.Set<JobParameters> active=java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     @Override public boolean onStartJob(JobParameters params){
         active.add(params);
         worker.execute(()->{
             boolean retry=false;
-            try{if(active.contains(params))writeReport(this,()->active.contains(params),null);}
+            try{if(active.contains(params)){
+                if(params.getJobId()==CHECK)recheck(this,()->active.contains(params));
+                else writeReport(this,()->active.contains(params),null);
+            }}
             catch(Exception e){retry=true;}
             boolean again=retry;
             new android.os.Handler(getMainLooper()).post(()->{if(active.remove(params))jobFinished(params,again);});
@@ -149,7 +218,7 @@ public final class ReportJob extends JobService {
             target=p.getString("uri",null);
             revision=p.getLong("revision",0);
             if(target==null||forced!=null&&!forced.equals(target))return;
-            if(!ReportPolicy.shouldWrite(forced!=null,revision,p.getLong("sent",-1),p.getBoolean("error",false)))return;
+            if(!ReportPolicy.shouldWrite(forced!=null,revision,p.getLong("localRevision",p.getBoolean("verify",false)?-1:p.getLong("sent",-1)),p.getBoolean("error",false)&&!p.getBoolean("retried",false)))return;
             body=p.getString("data","");
         }
         try{
@@ -158,14 +227,18 @@ public final class ReportJob extends JobService {
             String version=c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;
             String data="MDO Skip "+version+" | UTC | "+java.time.Instant.now()+"\n"+body;
             if(valid!=null&&!valid.getAsBoolean()||!target.equals(p.getString("uri",null)))return;
-            try(OutputStream out=open(c,uri)){
-                if(out==null)throw new IOException();
-                out.write(data.getBytes(StandardCharsets.UTF_8));
-            }
+            byte[] bytes=data.getBytes(StandardCharsets.UTF_8);
+            boolean retry=valid!=null&&forced!=null;
+            save(c,uri,bytes,verify&&p.getBoolean("verify",false)&&!retry);
             if(verify&&p.getBoolean("verify",false)&&!data.equals(read(c,uri)))throw new IOException();
             synchronized(ReportJob.class){
-                if(target.equals(p.getString("uri",null)))p.edit().putLong("sent",revision)
-                    .putLong("written",System.currentTimeMillis()).putBoolean("error",false).apply();
+                if(target.equals(p.getString("uri",null))){
+                    p.edit().putLong("localRevision",revision).remove("sent")
+                        .putBoolean("checked",false).putBoolean("retried",retry)
+                        .putString("header",data.substring(0,data.indexOf('\n'))).putInt("bytes",bytes.length)
+                        .putLong("written",System.currentTimeMillis()).putBoolean("error",false).apply();
+                    if(verify&&p.getBoolean("verify",false))later(c);
+                }
             }
         }catch(Exception e){
             synchronized(ReportJob.class){

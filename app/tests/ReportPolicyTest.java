@@ -1,6 +1,10 @@
 package it.mdovideo.skip;
 public class ReportPolicyTest {
     public static void main(String[] args){
+        String sample="header\nè";
+        if(!ReportPolicy.matchesCopy(sample,"header",9)||ReportPolicy.matchesCopy(sample,"header",8)
+            ||ReportPolicy.matchesCopy(sample,"stale!",9)||ReportPolicy.matchesCopy("","header",0))
+            throw new AssertionError("Drive readback");
         if(!ReportPolicy.shouldWrite(true,1,1,false)||ReportPolicy.shouldWrite(false,1,1,false)
                 ||!ReportPolicy.shouldWrite(false,1,1,true)||!ReportPolicy.shouldWrite(false,2,1,false))throw new AssertionError();
         if(!ReportPolicy.drive("com.google.android.apps.docs.storage")||ReportPolicy.drive("com.android.providers.downloads.documents")
