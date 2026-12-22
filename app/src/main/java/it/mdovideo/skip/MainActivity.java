@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
         add(features,button("Modalità video memorizzata",false,()->new FluidDialog(this,"MDO SKIP","La tua scelta ha priorità","Usa questo comando se YouTube non comunica il gesto di entrata o uscita dal fullscreen. La modalità scelta resta memorizzata.").action("Schermo normale",true,()->prefs.edit().putString("preferred_player_mode","normal").putLong("manual_mode_request",System.nanoTime()).apply()).action("Schermo intero",false,()->prefs.edit().putString("preferred_player_mode","full").putLong("manual_mode_request",System.nanoTime()).apply()).action("Annulla",false,null).show()),6);line(features);
         addSwitch(features,"Riprendi dopo lo sblocco","Riprende il video soltanto se era in riproduzione prima del blocco.","resume_after_screen_off",true);line(features);
         addSwitch(features,"Silenzia pubblicità","Può influire sul volume multimediale condiviso; lo ripristina al termine.","mute_ads",true);line(features);
-        Switch black=toggle("Schermo nero durante gli annunci");black.setChecked(false);black.setEnabled(false);add(features,black,4);add(features,text("Temporaneamente disabilitato per non interrompere il video originale.",13,muted),0);line(features);
+        addSwitch(features,"Schermo nero durante gli annunci","Mostra “Pubblicità in corso...” e lascia visibile e toccabile il pulsante Salta.","black_ad_screen",true);line(features);
         Switch vision=toggle("AI Vision · riconoscimento visivo");
         boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
         vision.setOnCheckedChangeListener((b1,checked)->{

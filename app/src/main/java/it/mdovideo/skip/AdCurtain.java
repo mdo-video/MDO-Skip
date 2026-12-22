@@ -1,70 +1,122 @@
 package it.mdovideo.skip;
 
-import android.graphics.Color;
-import android.graphics.PixelFormat;
-import android.os.Handler;
-import android.os.Looper;
-import android.view.Gravity;
-import android.view.View;
-import android.view.WindowManager;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
 
-/** Non-focusable, non-touchable overlay owned by the accessibility service. */
+/** Transparent, non-interactive accessibility window. All bounds are screen coordinates. */
 final class AdCurtain {
     private final SkipService service;
     private final WindowManager wm;
     private final Handler h=new Handler(Looper.getMainLooper());
     private final AdCurtainPolicy policy=new AdCurtainPolicy();
-    private LinearLayout view;
-    private TextView title,detail;
-    private boolean wanted;
-    private int captureToken;
-    private int serial;
-    AdCurtain(SkipService service){this.service=service;wm=(WindowManager)service.getSystemService(android.content.Context.WINDOW_SERVICE);}
-    void update(boolean enabled,boolean ad,AdCurtainPolicy.Timer timer,boolean canSkip,long now){
-        wanted=policy.update(enabled,true,ad,now);
-        if(!wanted){remove();return;}
+    private final Runnable expire=this::stop;
+    private Mask view;
+    private int window=-1;
+    private Rect visual;
+    private final Rect lastPlayer=new Rect();
+    private long visualAt=-1;
+    AdCurtain(SkipService s){
+        service=s;
+        wm=(WindowManager)s.getSystemService(android.content.Context.WINDOW_SERVICE);
+    }
+    void found(int id,Rect box){
+        if(window!=id)return;
+        visual=new Rect(box);
+        visualAt=SystemClock.elapsedRealtime();
+        if(view!=null)view.setHole(padded(box));
+    }
+    private Rect padded(Rect b){
+        Rect r=new Rect(b);
+        int margin=Math.max(4,Math.round(service.getResources().getDisplayMetrics().density*5));
+        r.inset(-margin,-margin);
+        // OCR often returns the word alone, excluding the arrow and pill padding.
+        if(b.width()>b.height()*2){
+            r.left-=b.height()/2;
+            r.right+=b.height()*3/2;
+            r.inset(0,-b.height()/2);
+        }
+        return r;
+    }
+    void update(int id,boolean ad,Rect app,Rect player,Rect button,boolean legacyOcr,long now){
+        if(window!=id){stop();window=id;}
+        if(player!=null&&!lastPlayer.equals(player)){
+            if(!lastPlayer.isEmpty()&&visual!=null&&!player.contains(visual.centerX(),visual.centerY()))visual=null;
+            lastPlayer.set(player);
+        }
+        if(!policy.update(true,true,ad,now)||app.isEmpty()){remove();return;}
+        Rect hole=new Rect();
+        if(button!=null&&!button.isEmpty())hole=padded(button);
+        else if(visual!=null&&AdCurtainPolicy.fresh(visualAt,now))hole=padded(visual);
+        else if(legacyOcr){
+            // Android 11–13 captures include our mask. Leave the search area
+            // open until the first label has been read, without flashing the ad.
+            if(player==null||player.isEmpty()){remove();return;}
+            hole.set(AdCurtainPolicy.searchLeft(player.left,player.right),AdCurtainPolicy.searchTop(player.top,player.bottom),
+                     player.right,player.bottom);
+        }
+        if(!hole.intersect(app))hole.setEmpty();
         if(view==null){
             try{
-                LinearLayout layout=new LinearLayout(service);layout.setOrientation(LinearLayout.VERTICAL);
-                layout.setGravity(Gravity.CENTER);layout.setBackgroundColor(Color.BLACK);
-                layout.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-                title=new TextView(service);title.setGravity(Gravity.CENTER);title.setTextColor(0xffeeeeee);title.setTextSize(17);
-                detail=new TextView(service);detail.setGravity(Gravity.CENTER);detail.setTextColor(0xff9a9a9a);detail.setTextSize(13);
-                layout.addView(title);layout.addView(detail);
+                Mask mask=new Mask();
                 WindowManager.LayoutParams lp=new WindowManager.LayoutParams(-1,-1,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.OPAQUE);
-                lp.gravity=Gravity.CENTER;
-                wm.addView(layout,lp);view=layout;
-                Diagnostics.add(service,"Schermo nero | attivo");
-            }catch(RuntimeException e){view=null;wanted=false;Diagnostics.add(service,"Schermo nero | overlay non disponibile");return;}
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    |WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
+                lp.gravity=Gravity.TOP|Gravity.START;
+                wm.addView(mask,lp);
+                view=mask;
+            }catch(RuntimeException e){
+                Diagnostics.add(service,"Schermo nero | finestra non disponibile");stop();return;
+            }
         }
-        String text=canSkip?"Ripresa del video…":timer!=null?timer.message():"Il video riprenderà a breve";
-        title.setText(text);detail.setText("Pubblicità in corso");
+        if(!view.area.equals(app)){view.area.set(app);view.invalidate();}
+        view.setHole(hole);
+        h.removeCallbacks(expire);
+        h.postDelayed(expire,1800);
     }
-    // Before Android 14 the screenshot API includes overlays. Reveal briefly
-    // only during capture, never keep the screen hidden from OCR.
-    int beginCapture(){
-        if(view==null||!wanted)return 0;
-        int token=++serial;captureToken=token;view.setVisibility(View.INVISIBLE);
-        h.postDelayed(()->endCapture(token),900);
-        return token;
-    }
-    void endCapture(int token){
-        if(token==0||captureToken!=token)return;
-        captureToken=0;
-        if(wanted&&view!=null)view.setVisibility(View.VISIBLE);
-    }
-    void stop(){policy.reset();wanted=false;remove();}
+    void stop(){policy.reset();window=-1;visual=null;lastPlayer.setEmpty();remove();}
     private void remove(){
-        captureToken=0;h.removeCallbacksAndMessages(null);
+        h.removeCallbacks(expire);
         if(view!=null){
             try{wm.removeViewImmediate(view);}catch(RuntimeException ignored){}
-            view=null;title=null;detail=null;
-            Diagnostics.add(service,"Schermo nero | disattivato");
+            view=null;
+        }
+    }
+    private final class Mask extends View {
+        final Rect area=new Rect(),hole=new Rect();
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path path=new Path();
+        final int[] location=new int[2];
+        Mask(){
+            super(AdCurtain.this.service);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(17*getResources().getDisplayMetrics().scaledDensity);
+            paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        }
+        void setHole(Rect b){
+            if(!hole.equals(b)){hole.set(b);invalidate();}
+        }
+        @Override protected void onDraw(Canvas c){
+            c.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR);
+            getLocationOnScreen(location);
+            c.save();
+            c.translate(-location[0],-location[1]);
+            c.clipRect(area);
+            if(!hole.isEmpty()){
+                path.reset();
+                float radius=hole.height()*.28f;
+                path.addRoundRect(hole.left,hole.top,hole.right,hole.bottom,radius,radius,Path.Direction.CW);
+                c.clipOutPath(path);
+            }
+            c.drawColor(Color.BLACK);
+            paint.setColor(Color.WHITE);
+            float y=area.exactCenterY();
+            if(!hole.isEmpty()&&hole.top<y+paint.getTextSize()&&hole.bottom>y-paint.getTextSize())
+                y=area.top+area.height()*.33f;
+            c.drawText("Pubblicità in corso...",area.exactCenterX(),y-(paint.ascent()+paint.descent())/2,paint);
+            c.restore();
         }
     }
 }

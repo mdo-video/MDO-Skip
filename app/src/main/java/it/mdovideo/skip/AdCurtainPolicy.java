@@ -21,6 +21,10 @@ final class AdCurtainPolicy {
         return visible;
     }
     void reset(){first=-1;last=-1;shownAt=-1;visible=false;blocked=false;}
+    // Search only inside the lower-right corner of the current player.
+    static int searchLeft(int left,int right){return right-(right-left)*32/100;}
+    static int searchTop(int top,int bottom){return bottom-(bottom-top)*35/100;}
+    static boolean fresh(long seen,long now){return seen>=0&&now>=seen&&now-seen<1400;}
     static final class Timer {
         final int seconds;final boolean skip;
         Timer(int seconds,boolean skip){this.seconds=seconds;this.skip=skip;}

@@ -65,15 +65,14 @@ final class VisionEngine {
         if(header!=null&&(tabletCheck<0||SystemClock.elapsedRealtime()-tabletCheck>5000))
             tabletCheck=SystemClock.elapsedRealtime();
         busy=true;final int epoch=generation;
-        final int token=Build.VERSION.SDK_INT<34?service.beginLegacyCurtainCapture():0;
         AccessibilityService.TakeScreenshotCallback callback=new AccessibilityService.TakeScreenshotCallback(){
             @Override public void onFailure(int code){
-                service.endLegacyCurtainCapture(token);
+
                 busy=false;if(closed||epoch!=generation)return;
                 if(code!=AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT)previous=null;report("Schermata non disponibile (codice "+code+")");
             }
             @Override public void onSuccess(AccessibilityService.ScreenshotResult result){
-                service.endLegacyCurtainCapture(token);
+
                 HardwareBuffer buffer=result.getHardwareBuffer();
                 Bitmap hardware=null,copy=null;
                 try{
@@ -142,14 +141,13 @@ final class VisionEngine {
             }
         };
         Runnable request=()->{
-            if(closed||epoch!=generation||!service.visionStillAllowed(id)){service.endLegacyCurtainCapture(token);busy=false;return;}
+            if(closed||epoch!=generation||!service.visionStillAllowed(id)){busy=false;return;}
             try{
                 if(Build.VERSION.SDK_INT>=34)service.takeScreenshotOfWindow(id,service.getMainExecutor(),callback);
                 else service.takeScreenshot(Display.DEFAULT_DISPLAY,service.getMainExecutor(),callback);
-            }catch(RuntimeException e){service.endLegacyCurtainCapture(token);busy=false;report("Permesso schermata non disponibile");}
+            }catch(RuntimeException e){busy=false;report("Permesso schermata non disponibile");}
         };
-        if(token!=0)new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(request,120);
-        else request.run();
+        request.run();
     }
     private void analyze(Text result,int id,Rect origin,Rect window,int width,int height,boolean adHint,boolean zoom,int bar){
         Rect button=null,ambiguous=null;String candidateLabel="",ambiguousLabel="";int candidates=0,ambiguousCount=0;boolean ad=false;

@@ -202,11 +202,12 @@ public class SkipService extends AccessibilityService {
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         SafePlaybackSettings.migrate(prefs);
         adAudio=new AdAudio(this);
-        // Black curtain deliberately not instantiated in audio-only release.
+        if(curtain!=null)curtain.stop();
+        curtain=new AdCurtain(this);
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
         screenWasReady=screenReady();lastScan=-1;clearGesture();
-        Diagnostics.add(this,"Servizio connesso (0.9.12)");
+        Diagnostics.add(this,"Servizio connesso (0.9.15)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -217,12 +218,10 @@ public class SkipService extends AccessibilityService {
     }
     private boolean running(){return prefs!=null&&ControlReceiver.RUNNING.equals(ControlReceiver.state(prefs));}
     private void stopAdPresentation(){outline.clear();autoSkip.reset();adSession.reset();if(curtain!=null)curtain.stop();if(adAudio!=null)adAudio.stop();}
-    int beginLegacyCurtainCapture(){return curtain==null?0:curtain.beginCapture();}
-    void endLegacyCurtainCapture(int token){if(curtain!=null)curtain.endCapture(token);}
     private void applyControl(){
         if(prefs!=null&&(!prefs.getBoolean("skip_debug",false)||!prefs.getBoolean("skip",true)))outline.clear();
         if(notification==null)return;
-        if(!prefs.getBoolean("black_ad_screen",false)&&curtain!=null)curtain.stop();
+        if(!prefs.getBoolean("black_ad_screen",true)&&curtain!=null)curtain.stop();
         if(!running()){
             cancelScan();h.removeCallbacks(healthTask);clearGesture();
             stopAdPresentation();fullscreen.suspend();clearTransient();
@@ -572,7 +571,7 @@ public class SkipService extends AccessibilityService {
     private void scan(){
         if(!running())return;
         boolean skipEnabled=prefs.getBoolean("skip",true),fullEnabled=prefs.getBoolean("fullscreen",true),muteEnabled=prefs.getBoolean("mute_ads",true);
-        final boolean blackEnabled=false;
+        final boolean blackEnabled=prefs.getBoolean("black_ad_screen",true);
         if(!skipEnabled&&!fullEnabled&&!muteEnabled&&!blackEnabled){stopAdPresentation();reset();return;}
         if(!fullEnabled)fullscreen.reset();
         if(!screenReady()){stopAdPresentation();suspendFullscreen(fullEnabled);if(wakeWaiting())schedule(1000);return;}
@@ -747,7 +746,21 @@ public class SkipService extends AccessibilityService {
                 }
             }
             if(fullNow||!fullscreen.wanted())restoreTap=false;
-            // No overlay in this release. Native player evidence drives audio independently.
+            // The mask follows confirmed player ads only. A sponsored card alone is insufficient.
+            if(blackEnabled&&curtain!=null){
+                Rect app=bounds(root);
+                Rect region=geometry;
+                if(tabletHeader!=null){
+                    int edge=tabletHeader.left,top=tabletHeader.centerY();
+                    region=new Rect(app.left,top,edge,top+(edge-app.left)*9/16);
+                }else if(fullNow)region=app;
+                Rect target=skip==null?null:bounds(skip);
+                if(target!=null&&!compactButton(target,screen))target=null;
+                boolean legacy=android.os.Build.VERSION.SDK_INT<34&&skipEnabled&&prefs.getBoolean("vision",false);
+                if(app.intersect(screen)){
+                    curtain.update(root.getWindowId(),playerAd,app,region,target,legacy,now);
+                }else curtain.stop();
+            }
             if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.14 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
             if(adAudio!=null)adAudio.update(muteEnabled,true,playerAd||(lastVisualAd>=0&&now-lastVisualAd<900),now);
             boolean allowed=skipEnabled;
@@ -763,7 +776,7 @@ public class SkipService extends AccessibilityService {
             visionPlayer=nextVisionPlayer;blockedSkip=disabledBounds;
             visionAllowed=allowed&&(skip==null||autoSkip.needsVision()||autoSkip.recentStale(now))&&prefs.getBoolean("vision",false);
             visionWindow=root.getWindowId();
-            // No curtain, no grace period, no waiting for OCR before a native skip.
+            // Native skip never waits for OCR.
             if(visionAllowed&&!userBusy()&&android.os.Build.VERSION.SDK_INT>=30&&!gestureRunning&&(lastVision<0||now-lastVision>=(playerAd||recentAd||small||resizing||tabletHeader!=null?520:750))&&(lastSkip<0||now-lastSkip>310)){
                 lastVision=now;
                 if(vision==null)vision=new VisionEngine(this);
@@ -837,7 +850,10 @@ public class SkipService extends AccessibilityService {
             &&b.centerY()>a.centerY()&&b.width()<a.width()*0.45&&b.height()<a.height()*0.25;
     }
     void visionPreview(int window,Rect b){
-        if(visionStillAllowed(window))traceSkip("OCR · attendo seconda lettura",b,0xffffb340);
+        if(visionStillAllowed(window)){
+            if(curtain!=null)curtain.found(window,b);
+            traceSkip("OCR · attendo seconda lettura",b,0xffffb340);
+        }
     }
     void visionAdEvidence(int window){
         if(!visionStillAllowed(window))return;
@@ -852,6 +868,7 @@ public class SkipService extends AccessibilityService {
         }
         if(visionPlayer!=null&&!inside(visionPlayer,bounds))return false;
         long now=SystemClock.elapsedRealtime();if(lastSkip>=0&&now-lastSkip<450)return false;
+        if(curtain!=null)curtain.found(window,bounds);
         lastSkip=now;lastAdAction=now;boolean sent=tapRect(new Rect(bounds));
         if(sent){adSession.action(now);lastVisualAd=-1;}
         autoSkip.sent(now,false);
