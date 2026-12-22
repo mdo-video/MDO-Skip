@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
         add(features,mute,4);add(features,text("Azzera temporaneamente il volume multimediale condiviso.",13,muted),0);line(features);
         add(features,music,4);
         add(features,text("Durante lo spot il volume multimediale condiviso viene ridotto e la melodia compensata. Il ripristino rispetta le modifiche manuali.",13,muted),0);
-        Button choose=button(WaitingScore.NAMES[WaitingScore.valid(prefs.getInt("waiting_tune",0))]+"  ›",false,()->{});
+        Button choose=button(WaitingScore.NAMES[WaitingScore.valid(prefs.getInt("waiting_tune_v2",WaitingScore.GLASS))]+"  ›",false,()->{});
         choose.setOnClickListener(v->chooseMusic(choose));
         add(features,choose,8);line(features);
         addSwitch(features,"Schermo nero durante gli annunci","Mostra “Pubblicità in corso...” e lascia visibile e toccabile il pulsante Salta.","black_ad_screen",true);line(features);
@@ -194,13 +194,13 @@ public class MainActivity extends Activity {
         if(sample!=null){sample.close();sample=null;}
     }
     private void chooseMusic(Button choose){
-        int selected=WaitingScore.valid(prefs.getInt("waiting_tune",0));
+        int selected=WaitingScore.valid(prefs.getInt("waiting_tune_v2",WaitingScore.GLASS));
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("Musica d’attesa")
             .setSingleChoiceItems(WaitingScore.NAMES,selected,(d,index)->playSample(index))
             .setPositiveButton("Salva",(d,which)->{
                 int index=WaitingScore.valid(((android.app.AlertDialog)d).getListView().getCheckedItemPosition());
-                prefs.edit().putInt("waiting_tune",index).apply();
+                prefs.edit().putInt("waiting_tune_v2",index).apply();
                 choose.setText(WaitingScore.NAMES[index]+"  ›");
             }).setNegativeButton("Annulla",null).setNeutralButton("Ferma",null).create();
         dialog.setOnDismissListener(d->stopSample());

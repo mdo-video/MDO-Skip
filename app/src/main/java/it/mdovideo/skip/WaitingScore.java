@@ -2,9 +2,11 @@ package it.mdovideo.skip;
 
 /** Original 16-second figure, soft electric-piano partials over four slow chords. */
 final class WaitingScore {
-    static final String[] NAMES={"Origine · Piano elettrico","Riva · Onde lente","Lino · Piano morbido","Vetro · Campane leggere","Sera · Accordi sospesi"};
+    static final int GLASS=5;
+    static final String[] NAMES={"Origine · Piano elettrico","Riva · Onde lente","Lino · Piano morbido","Vetro · Campane leggere","Sera · Accordi sospesi","Glass Walls at Noon"};
     static int valid(int i){return i>=0&&i<NAMES.length?i:0;}
     static short[] render(int rate,int tune){
+        if(tune==GLASS)throw new IllegalArgumentException("Recorded track");
         if(valid(tune)==0)return render(rate);
         // Diatonic, overlapping phrases. Wrap tails across the loop boundary.
         int[][][] chords={
