@@ -142,9 +142,16 @@ public class MainActivity extends Activity {
         }),12);
         addSwitch(tools,"Diagnostica visiva","Riquadro verde per un comando inviato, arancione per un controllo in attesa o scartato, rosso se il comando fallisce. Consulta il registro dopo la prova.","skip_debug",false);
         add(tools,button("Registro attività",false,this::showLogs),8);
-        add(tools,button("Diagnostica automatica",false,this::reportOptions),8);
+        add(tools,button("Diagnostica automatica · Drive",false,this::reportOptions),8);
         reportStatus=text(ReportJob.status(this),13,muted);
         add(tools,reportStatus,6);
+        add(tools,button("MediaSession · facoltativa",false,()->new FluidDialog(this,"MDO SKIP · LAB",
+            SessionProbe.connected?"Analisi collegata":"Analisi dei cambi di riproduzione",
+            "Android richiede accesso alle notifiche. MDO Skip osserva solo la sessione YouTube, senza leggere il testo delle notifiche. I cambi di durata, posizione o indicatore pubblicitario accelerano i controlli. Puoi revocare il permesso qui.")
+            .action("Gestisci accesso",true,()->{
+                try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
+                catch(RuntimeException e){Toast.makeText(this,"Apri Accesso alle notifiche nelle impostazioni Android",Toast.LENGTH_LONG).show();}
+            }).action("Chiudi",false,null).show()),8);
         updater=new Updater(this);
         add(tools,button("Controlla aggiornamenti OTA",false,()->updater.check(true)),8);
         add(root,text("MDO Fluid · Versione "+updater.versionName(),12,muted),18);

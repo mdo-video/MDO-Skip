@@ -33,7 +33,7 @@ jobs:
           java -cp /tmp/mdo-tests it.mdovideo.skip.AdAudioPolicyTest
       - name: Test filtered diagnostic reports
         run: |
-          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/ReportPolicy.java app/tests/ReportPolicyTest.java
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/ReportPolicy.java app/src/main/java/it/mdovideo/skip/AdTiming.java app/tests/ReportPolicyTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.ReportPolicyTest
       - name: Test fullscreen policy
         run: |
@@ -145,7 +145,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Diagnostica automatica opzionale. Da Strumenti scegli una volta un file su Drive per sincronizzare solo gli eventi tecnici filtrati." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Copertura precaricata con disegno indipendente, misure dei tempi e controlli adattivi. MediaSession facoltativa in Strumenti. Collegamento Drive più visibile." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

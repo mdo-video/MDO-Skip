@@ -8,6 +8,10 @@ final class ReportPolicy {
         "Nero · primo disegno dopo [0-9]+ ms dalla creazione"+
         "|Nero e audio · primo segnale dopo [0-9]+ ms di scansione"+
         "|Avvio annuncio · evento Android ricevuto da [0-9]+ ms · audio e nero richiesti"+
+        "|Nero · richiesta-disegno [0-9]+ ms · (?:pronto|a freddo)"+
+        "|Prima dello spot · 2 s · eventi [0-9]+ · scansioni [0-9]+ · max [0-9]+ ms · intervallo [0-9]+ s"+
+        "|MediaSession · (?:(?:indicatore|cambio) da [0-9]+ ms|nessun segnale recente)"+
+        "|Schermo nero [|] finestra non disponibile"+
         "|Preavviso nel player · [12] s"+
         "|Sessione annuncio \\| (?:iniziata|terminata: evidenza cessata)"+
         "|Servizio (?:connesso \\([0-9.]+\\)|accessibilità scollegato)"+
