@@ -14,6 +14,13 @@ public final class TabletAdTest {
         ok(TabletAd.control("salta tra 3").isEmpty()&&TabletAd.control("skip intro").isEmpty(),"wrong target");
         ok(TabletAd.control("scarica").isEmpty(),"CTA");
         ok(TabletAd.fromZoom(312,400,800)+605==761,"touch back to screen");
+        ok(TabletAd.leftPlayer(2560,1600,0,64,1580,889),"no heading, Mi Pad landscape");
+        ok(!TabletAd.leftPlayer(2560,1600,0,0,2560,1440),"fullscreen");
+        ok(!TabletAd.leftPlayer(2560,1600,1600,64,900,506),"sponsor card");
+        ok(!TabletAd.leftPlayer(2560,1600,0,64,1580,120),"toolbar");
+        ok(TabletAd.control("salta ii").equals("salta"),"double stroke");
+        ok(TabletAd.control("salta in 5").isEmpty(),"timer");
+        ok(TabletAd.control("salta il").isEmpty(),"incomplete phrase");
         System.out.println("TabletAdTest OK");
     }
 }

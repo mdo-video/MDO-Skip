@@ -456,12 +456,16 @@ public class SkipService extends AccessibilityService {
         boolean retry=autoSkip.confirming();
         boolean tablet=tabletControl(current)&&tabletLabel(node);
         // An accessibility parent may be the whole playback surface. Use only the label itself here.
-        boolean nativeClick=step==AutoSkip.Step.CLICK&&(tablet?
-            actionNode(node)&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK):actionClick(node));
+        boolean nativeClick=!tablet&&step==AutoSkip.Step.CLICK&&actionClick(node);
         boolean sent=nativeClick;
         if(!sent&&compactButton(current,screen)&&sameWindow(window)&&node.refresh()
                 &&node.getWindowId()==window&&current.equals(bounds(node))&&!disabledParent(node,screen)
                 &&rankControl(node,screen,geometry,evidence,marker,media)>0)sent=tapRect(current);
+        if(tablet&&!sent&&sameWindow(window)&&node.refresh()&&current.equals(bounds(node))
+                &&node.getWindowId()==window&&rankControl(node,screen,geometry,evidence,marker,media)>0
+                &&!disabledParent(node,screen)&&actionNode(node)&&!userBusy()&&!gestureRunning){
+            sent=nativeClick=node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        }
         autoSkip.sent(at,nativeClick);
         lastSkip=at;
         if(sent){lastAdAction=at;adSession.action(at);lastVisualAd=-1;}
@@ -665,6 +669,12 @@ public class SkipService extends AccessibilityService {
             if(playerAd){if(playerAdSince<0||lastAdEvidence<0||now-lastAdEvidence>1200)playerAdSince=now;lastAdEvidence=now;}
             else if(lastAdEvidence<0||now-lastAdEvidence>1200)playerAdSince=-1;
             boolean recentAd=lastAdEvidence>=0&&now-lastAdEvidence<=3500;
+            // Prefer the actual video edge over the inset title in the companion column.
+            if(geometry!=null&&(tabletHeader!=null||ad||recentAd)
+                    &&TabletAd.leftPlayer(screen.width(),screen.height(),geometry.left,geometry.top,
+                            geometry.width(),geometry.height())){
+                tabletHeader=new Rect(geometry.right,geometry.top,geometry.right+1,geometry.top+1);
+            }
             if(enter==null&&!exit&&small&&toggleNode!=null&&inside(geometry,bounds(toggleNode)))enter=toggleNode;
             boolean resizing=observedFull&&!fullNow||observedChangeAt>=0&&SystemClock.uptimeMillis()-observedChangeAt<2200;
             // Scan the entire active window even when the player has no usable geometry.
@@ -761,7 +771,7 @@ public class SkipService extends AccessibilityService {
             if(allowed&&skip!=null){
                 driveSkip(skip,root.getWindowId(),screen,geometry,evidence,ad,media);
                 return;
-            }else if(hold){
+            }else if(hold||visionAllowed&&vision!=null&&vision.verifyingTablet(now)){
                 // During resize and across consecutive ads, keep scanning without changing the controls.
                 schedule(100);
             }else if(fullEnabled&&fullscreen.shouldRestore()&&!exit&&enter!=null&&(!allowed||skip==null)&&!gestureRunning&&!userBusy()&&normalSince>=0&&SystemClock.uptimeMillis()-normalSince>=(playerAd||recentAd||wakeRecovery?250:850)&&(lastSkip<0||now-lastSkip>=450)&&(lastRestore<0||now-lastRestore>=1100)){

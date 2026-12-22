@@ -27,7 +27,9 @@ final class VisionEngine {
     private long previousAt;
     private String lastStatus="";
     VisionEngine(SkipService service){this.service=service;shared=new SharedMdoAi(service);}
-    void reset(){ocrHeader=null;generation++;previous=null;previousWindow=-1;previousLabel="";shared.reset();}
+    void reset(){tabletCheck=-1;ocrHeader=null;generation++;previous=null;previousWindow=-1;previousLabel="";shared.reset();}
+    private long tabletCheck=-1;
+    boolean verifyingTablet(long now){return tabletCheck>=0&&now-tabletCheck<1800;}
     void close(){closed=true;reset();shared.close();recognizer.close();}
     private void report(String text){if(!text.equals(lastStatus)){lastStatus=text;Diagnostics.add(service,"AI Vision | "+text);}}
     private Rect windowBounds(int id){
@@ -47,6 +49,8 @@ final class VisionEngine {
         if(Build.VERSION.SDK_INT<30||busy||closed||!service.visionStillAllowed(id))return;
         Rect bounds=windowBounds(id);
         if(bounds==null||bounds.isEmpty()){report("Finestra YouTube non disponibile");return;}
+        if(header!=null&&(tabletCheck<0||SystemClock.elapsedRealtime()-tabletCheck>5000))
+            tabletCheck=SystemClock.elapsedRealtime();
         busy=true;final int epoch=generation;
         final int token=Build.VERSION.SDK_INT<34?service.beginLegacyCurtainCapture():0;
         AccessibilityService.TakeScreenshotCallback callback=new AccessibilityService.TakeScreenshotCallback(){
@@ -164,6 +168,7 @@ final class VisionEngine {
         button.offset(origin.left,origin.top);
         long now=SystemClock.elapsedRealtime();
         if(previous==null||!candidateLabel.equals(previousLabel)||previousWindow!=id||now-previousAt>2000||Math.abs(previous.centerX()-button.centerX())>24||Math.abs(previous.centerY()-button.centerY())>24){
+            if(zoom)tabletCheck=now;
             service.visionPreview(id,button);
             previous=new Rect(button);previousLabel=candidateLabel;previousWindow=id;previousAt=now;report("Salta rilevato: verifica seconda immagine");return;
         }
