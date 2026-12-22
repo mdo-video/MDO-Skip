@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
         choose.setOnClickListener(v->chooseMusic(choose));
         add(features,choose,8);line(features);
         addSwitch(features,"Schermo nero durante gli annunci","Mostra “Pubblicità in corso...” e lascia visibile e toccabile il pulsante Salta.","black_ad_screen",true);line(features);
-        addSwitch(features,"Ritaglio neutro","Filtro scuro adattivo. Scala di grigi sulle anteprime compatibili, contrasto ripristinato per AI Vision.","mono_cutout",true);line(features);
+        addSwitch(features,"Ritaglio neutro","Riquadro più piccolo e scuro con bordi sfumati. AI Vision mantiene il contrasto per leggere Salta.","mono_cutout",true);line(features);
         Switch vision=toggle("AI Vision · riconoscimento visivo");
         boolean supported=Build.VERSION.SDK_INT>=30;vision.setEnabled(supported);vision.setChecked(supported&&prefs.getBoolean("vision",false));
         vision.setOnCheckedChangeListener((b1,checked)->{

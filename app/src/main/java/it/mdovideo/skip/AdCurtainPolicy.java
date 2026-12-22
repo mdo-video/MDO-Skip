@@ -12,6 +12,20 @@ final class AdCurtainPolicy {
         return id.equals("ad_countdown")||id.equals("ad_duration_remaining")
             ||id.equals("ad_progress")||id.equals("ad_progress_bar")||inPlayer&&badgeOrTimer;
     }
+    static int extent(int size,float density,boolean textOnly,int limit){
+        int target=textOnly?size+Math.round(4*density):Math.round(size*.86f);
+        return Math.max(1,Math.min(target,Math.round(limit*density)));
+    }
+    static int transmission(boolean searching,boolean neutral){
+        return searching?7:neutral?48:255;
+    }
+    // A warning only accelerates observation. Never cover the remaining video on a positive count.
+    private static final Pattern WARNING=Pattern.compile("^(?:annunci(?:o)? (?:tra|fra)|pubblicità (?:tra|fra)|ads? in|ad starts in) ([0-5])(?: ?(?:s|sec|secondi|secondo|seconds|second))?[.!…]?$");
+    static int warning(String text){
+        if(text==null||text.length()<7||text.length()>40)return -1;
+        Matcher m=WARNING.matcher(text);
+        return m.matches()?Integer.parseInt(m.group(1)):-1;
+    }
     boolean update(boolean enabled,boolean foreground,boolean ad,long now){
         if(!enabled||!foreground){reset();return false;}
         if(ad){

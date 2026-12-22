@@ -141,7 +141,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Glass Walls at Noon come musica d’attesa predefinita, con anteprima, loop stereo e dissolvenza di 200 ms. Restano disponibili le cinque melodie precedenti." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Ritaglio più piccolo e scuro con bordi sfumati. Avvio di nero e audio durante la scansione del player e controllo rapido su preavviso esplicito. Diagnostica del primo disegno." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

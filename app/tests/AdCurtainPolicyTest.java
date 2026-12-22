@@ -43,6 +43,18 @@ public final class AdCurtainPolicyTest {
         check(!p.update(true,true,false,560));
         check(p.update(true,true,true,561));
         check(!p.update(true,false,true,562));
+        check(AdCurtainPolicy.extent(400,2,false,96)==192);
+        check(AdCurtainPolicy.extent(100,2,false,96)==86);
+        check(AdCurtainPolicy.extent(40,2,true,36)==48);
+        check(AdCurtainPolicy.transmission(true,false)==7);
+        check(AdCurtainPolicy.transmission(false,true)==48);
+        check(AdCurtainPolicy.warning("pubblicità tra 1 secondo")==1);
+        check(AdCurtainPolicy.warning("annuncio fra 3 secondi")==3);
+        check(AdCurtainPolicy.warning("ad in 0")==0);
+        check(AdCurtainPolicy.warning("ads in 5s")==5);
+        check(AdCurtainPolicy.warning("salta tra 3")==-1);
+        check(AdCurtainPolicy.warning("ad in 10")==-1);
+        check(AdCurtainPolicy.warning("un annuncio tra 3")==-1);
         System.out.println("Ad curtain policy OK");
     }
 }
