@@ -883,7 +883,7 @@ public class SkipService extends AccessibilityService {
             for(AccessibilityNodeInfo n:nodes)n.recycle();
             while(!q.isEmpty())q.removeFirst().recycle();
         }
-        schedule(fullscreen.pending()||lastAdEvidence>=0&&now-lastAdEvidence<3500?100:blackEnabled&&geometry!=null?125:250);
+        schedule(fullscreen.pending()||lastAdEvidence>=0&&now-lastAdEvidence<3500?100:blackEnabled&&visualArea!=null?125:250);
     }
     boolean visionStillAllowed(int window){
         if(!running()||!screenReady()||!visionAllowed||visionWindow!=window||prefs==null||!prefs.getBoolean("vision",false)||!prefs.getBoolean("skip",true)||gestureRunning||userBusy())return false;
