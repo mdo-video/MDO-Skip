@@ -148,9 +148,9 @@ public class MainActivity extends Activity {
         add(tools,button("Diagnostica automatica · Drive",false,this::reportOptions),8);
         reportStatus=text(ReportJob.status(this),13,muted);
         add(tools,reportStatus,6);
-        add(tools,button("MediaSession · facoltativa",false,()->new FluidDialog(this,"MDO SKIP · LAB",
+        add(tools,button("MediaSession · modalità predittiva",false,()->new FluidDialog(this,"MDO SKIP · LAB",
             SessionProbe.connected?"Analisi collegata":"Analisi dei cambi di riproduzione",
-            "Android richiede accesso alle notifiche. MDO Skip osserva solo la sessione YouTube, senza leggere il testo delle notifiche. I cambi di durata, posizione o indicatore pubblicitario accelerano i controlli. Puoi revocare il permesso qui.")
+            "Android richiede accesso alle notifiche. MDO Skip osserva solo la sessione YouTube, senza leggere il testo delle notifiche. Modalità sperimentale facoltativa. Al cambio di durata, posizione o indicatore pubblicitario, con lo schermo nero abilitato, l’app intensifica i controlli per 1,2 secondi e prepara una maschera trasparente. Il cambio da solo non oscura il video e non modifica il volume. La diagnostica distingue i cambi seguiti da segnali pubblicitari da quelli senza conferma. Puoi revocare il permesso qui.")
             .action("Gestisci accesso",true,()->{
                 try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
                 catch(RuntimeException e){Toast.makeText(this,"Apri Accesso alle notifiche nelle impostazioni Android",Toast.LENGTH_LONG).show();}

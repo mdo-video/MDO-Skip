@@ -18,6 +18,7 @@ final class PlayerScan<T> {
         // order inside each queue, including between controls and nested overlays.
         if(count>0)(priority||playerRoot?player:page).addLast(new Branch<>(parent,count));
     }
+    boolean finishedPlayer(){return priority&&player.isEmpty()&&!page.isEmpty();}
     T next(Read<T> read){
         while(!player.isEmpty()||!page.isEmpty()){
             priority=!player.isEmpty();

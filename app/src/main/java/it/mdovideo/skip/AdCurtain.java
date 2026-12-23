@@ -62,6 +62,19 @@ final class AdCurtain {
         thread.start();render=new Handler(thread.getLooper());
         wm=(WindowManager)s.getSystemService(android.content.Context.WINDOW_SERVICE);
     }
+    private long holdUntil=-1;
+    // Transparent preparation only. Do not set active, draw black or extend the ad policy.
+    void prepare(int id,long now){
+        if(active)return;
+        if(window!=id){stop();window=id;}
+        if(now<holdUntil)return;
+        holdUntil=now+MediaWatch.WINDOW;
+        warm=true;
+        render.post(()->{
+            attach();
+            if(view!=null&&!view.black&&!view.drawn)view.invalidate();
+        });
+    }
     boolean showing(){return active;}
     void found(int id,Rect box){
         if(window!=id)return;
@@ -94,7 +107,7 @@ final class AdCurtain {
             hide();
             if(player!=null&&!player.isEmpty()){
                 if(!warm){warm=true;render.post(this::attach);}
-            }else if(warm){warm=false;render.post(this::detach);}
+            }else if(warm&&now>=holdUntil){warm=false;render.post(this::detach);}
             return;
         }
         final long request=SystemClock.uptimeMillis();
@@ -162,7 +175,7 @@ final class AdCurtain {
         patch.recycle();
         return result==null?source:result;
     }
-    void stop(){policy.reset();window=-1;visual=null;lastPlayer.setEmpty();
+    void stop(){holdUntil=-1;policy.reset();window=-1;visual=null;lastPlayer.setEmpty();
         hide();
         if(warm){warm=false;render.post(this::detach);}
     }

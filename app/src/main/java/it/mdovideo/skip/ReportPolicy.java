@@ -13,6 +13,7 @@ final class ReportPolicy {
         "|Avvio annuncio · evento Android ricevuto da [0-9]+ ms · audio e nero richiesti"+
         "|Nero · richiesta-disegno [0-9]+ ms · (?:pronto|a freddo)"+
         "|Prima dello spot · 2 s · eventi [0-9]+ · scansioni [0-9]+ · max [0-9]+ ms · intervallo [0-9]+ s"+
+        "|MediaSession · (?:segnale player dopo [0-9]{1,4} ms|cambio senza conferma entro 1200 ms)"+
         "|MediaSession · (?:(?:indicatore|cambio) da [0-9]+ ms|nessun segnale recente)"+
         "|Schermo nero [|] finestra non disponibile"+
         "|Preavviso nel player · [12] s"+
