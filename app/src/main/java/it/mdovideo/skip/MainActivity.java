@@ -156,6 +156,15 @@ public class MainActivity extends Activity {
                 catch(RuntimeException e){Toast.makeText(this,"Apri Accesso alle notifiche nelle impostazioni Android",Toast.LENGTH_LONG).show();}
             }).action("Chiudi",false,null).show()),8);
         updater=new Updater(this);
+        Switch automatic=toggle("Scarica aggiornamenti automaticamente");
+        automatic.setChecked(OtaJob.enabled(this));
+        automatic.setOnCheckedChangeListener((button,enabled)->{
+            prefs.edit().putBoolean(OtaJob.KEY,enabled).apply();
+            OtaJob.schedule(this);
+            if(enabled)updater.check(false);
+        });
+        add(tools,automatic,8);
+        add(tools,text("Su reti non a consumo, controllo all’apertura e circa ogni ora. L’APK viene verificato prima dell’installazione. Tocca la notifica quando è pronto e conferma in Android.",13,muted),0);
         add(tools,button("Controlla aggiornamenti OTA",false,()->updater.check(true)),8);
         add(root,text("MDO Fluid · Versione "+updater.versionName(),12,muted),18);
         prefs.registerOnSharedPreferenceChangeListener(listener);
@@ -233,7 +242,7 @@ public class MainActivity extends Activity {
             }
         });
     }
-    @Override protected void onPause(){stopSample();super.onPause();}
+    @Override protected void onPause(){if(updater!=null)updater.onPause();stopSample();super.onPause();}
     private static final int CREATE_REPORT=5421;
     private TextView reportStatus;
     private static final int OPEN_REPORT=5422;

@@ -10,6 +10,10 @@
     <queries><package android:name="it.mdovideo.ai"/><provider android:authorities="it.mdovideo.ai.inference"/></queries>
     <application android:label="MDO Skip" android:allowBackup="false" android:theme="@style/MdoFluidTheme" android:icon="@mipmap/mdo_skip_dock" android:roundIcon="@mipmap/mdo_skip_dock_round">
         <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+        <service android:name=".OtaJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+        <receiver android:name=".OtaJob$Updated" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+        </receiver>
         <service android:name=".ReportJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <receiver android:name=".ControlReceiver" android:exported="false"/>
         <provider android:name=".UpdateProvider" android:authorities="it.mdovideo.skip.updates" android:exported="false" android:grantUriPermissions="true"/>

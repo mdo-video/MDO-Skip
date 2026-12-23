@@ -59,6 +59,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -cp /tmp/mdo-tests -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/MediaWatch.java app/tests/MediaWatchTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.MediaWatchTest
+      - name: Test OTA policy
+        run: |
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/OtaPolicy.java app/tests/OtaPolicyTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.OtaPolicyTest
       - name: Test player scan order
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/PlayerScan.java app/tests/PlayerScanTest.java
@@ -153,7 +157,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "MediaSession sperimentale: controlli brevi del player per 1,2 secondi e preparazione trasparente. Nessun oscuramento o modifica audio sul solo cambio di sessione. Diagnostica dei cambi con e senza conferma." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Aggiornamenti automatici su reti non a consumo. APK verificato in anticipo, notifica quando pronto e conferma finale di Android. Disattivabile in Strumenti." --latest
       - name: Remove temporary signing key
         if: always()
         run: |
