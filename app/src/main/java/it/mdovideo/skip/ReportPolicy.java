@@ -29,6 +29,9 @@ final class ReportPolicy {
     static boolean shouldWrite(boolean force,long revision,long sent,boolean error){
         return force||revision!=sent||error;
     }
+    static boolean cloudVerified(String expected,String received){
+        return validReport(expected)&&expected.equals(received);
+    }
     static boolean matchesCopy(String content,String header,int bytes){
         return content!=null&&header!=null&&content.startsWith(header+"\n")
             &&content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length==bytes;

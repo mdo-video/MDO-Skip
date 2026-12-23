@@ -1,6 +1,9 @@
 package it.mdovideo.skip;
 public class ReportPolicyTest {
     public static void main(String[] args){
+        String online="MDO Skip 0.9.26 | UTC | 2026-12-23T12:00:00Z\nEvento A";
+        if(!ReportPolicy.cloudVerified(online,online)||ReportPolicy.cloudVerified(online,online.replace("A","B"))
+            ||ReportPolicy.cloudVerified(online,null)||ReportPolicy.cloudVerified("",""))throw new AssertionError("Drive API");
         String sample="header\nè";
         if(!ReportPolicy.matchesCopy(sample,"header",9)||ReportPolicy.matchesCopy(sample,"header",8)
             ||ReportPolicy.matchesCopy(sample,"stale!",9)||ReportPolicy.matchesCopy("","header",0))

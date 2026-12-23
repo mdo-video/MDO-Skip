@@ -1,6 +1,9 @@
 package it.mdovideo.skip;
 
 import android.Manifest;
+import android.accounts.AccountManager;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -53,7 +56,7 @@ public class MainActivity extends Activity {
     }
     private void line(LinearLayout l){View v=new View(this);v.setBackgroundColor(outline);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(8);lp.bottomMargin=dp(8);l.addView(v,lp);}
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);ReportJob.resume(this);prefs=getSharedPreferences("settings",MODE_PRIVATE);SafePlaybackSettings.migrate(prefs);palette();SkipNotification.ensureChannel(this);
+        super.onCreate(b);if(b!=null)pendingAccount=b.getString("drivePending");ReportJob.resume(this);prefs=getSharedPreferences("settings",MODE_PRIVATE);SafePlaybackSettings.migrate(prefs);palette();SkipNotification.ensureChannel(this);
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
@@ -249,24 +252,67 @@ public class MainActivity extends Activity {
         new FluidDialog(this,"MDO SKIP · DRIVE","Esito sincronizzazione",message)
             .action("Chiudi",true,null).show();
     }
+    private static final int ACCOUNT=5480,CONSENT=5481;
+    private String pendingAccount;
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putString("drivePending",pendingAccount);
+    }
+    private void chooseGoogle(){
+        try{
+            startActivityForResult(AccountManager.newChooseAccountIntent(null,null,new String[]{"com.google"},
+                "Seleziona il tuo account per la diagnostica MDO Skip",null,null,null),ACCOUNT);
+        }catch(RuntimeException e){reportResult("Selettore account Google non disponibile.");}
+    }
+    private void authError(Exception e){
+        int code=e instanceof com.google.android.gms.common.api.ApiException failure?failure.getStatusCode():-1;
+        reportResult(code==10?"Client Android non configurato. Verifica nome pacchetto e firma in Google Cloud.":
+            "Google non ha completato l’accesso (codice "+code+"). Il collegamento precedente resta invariato.");
+    }
+    private void authorize(AuthorizationResult result){
+        if(pendingAccount==null){reportResult("Seleziona di nuovo l’account.");return;}
+        if(result.hasResolution()){
+            try{startIntentSenderForResult(result.getPendingIntent().getIntentSender(),CONSENT,null,0,0,0);}
+            catch(Exception e){authError(e);}
+        }else if(result.getAccessToken()!=null){
+            reportStatus.setText("Verifica su Google Drive in corso…");
+            ReportJob.google(this,pendingAccount,this::reportResult);
+            pendingAccount=null;
+        }else reportResult("Autorizzazione Drive assente.");
+    }
     private void reportOptions(){
-        boolean linked=ReportJob.linked(this);
+        boolean linked=ReportJob.linked(this),direct=ReportJob.direct(this);
         FluidDialog d=new FluidDialog(this,"MDO SKIP · DRIVE","Diagnostica automatica",
-            ReportJob.status(this)+"\n\nApri ☰ → Google Drive → Il mio Drive e scegli "+ReportJob.FILE+
-            ". Il registro filtrato sostituirà il contenuto del TXT selezionato. Usa una cartella privata. Il tablet aggiorna il file circa ogni 15 minuti se ci sono novità. Dopo almeno due minuti MDO Skip ricontrolla il TXT sul tablet. Solo la lettura da un altro dispositivo conferma il caricamento online.");
-        d.action("Collega TXT su Drive",true,()->chooseReport(true));
+            ReportJob.status(this)+"\n\nAccedi con Google per salvare su Drive gli eventi tecnici filtrati, inclusi quelli già raccolti. L’app crea un TXT privato e lo rilegge online dopo ogni invio. Aggiornamento circa ogni 15 minuti con nuovi eventi. Scollega interrompe gli invii e lascia il file su Drive.");
+        if(!direct)d.action("Accedi con Google",true,this::chooseGoogle);
         if(linked){
-            d.action("Sincronizza ora",false,()->{
-                reportStatus.setText("Scrittura in corso…");
+            d.action("Sincronizza ora",direct,()->{
+                reportStatus.setText("Invio in corso…");
                 ReportJob.send(this,this::reportResult);
             });
-            d.action("Crea un altro TXT su Drive",false,()->chooseReport(false));
+            if(direct)d.action("Riautorizza Google",false,this::chooseGoogle);
             d.action("Scollega",false,()->{ReportJob.disconnect(this);refreshState();});
-        }else d.action("Crea nuovo TXT su Drive",false,()->chooseReport(false));
+        }
+        if(!direct)d.action("Usa selettore Android",false,()->new FluidDialog(this,"MDO SKIP · DRIVE","Modalità file",
+            "Scegli un TXT diagnostico da sostituire o creane uno nuovo. Il controllo avviene solo sul tablet.")
+            .action("Collega TXT su Drive",true,()->chooseReport(true))
+            .action("Crea nuovo TXT",false,()->chooseReport(false)).action("Annulla",false,null).show());
         d.action("Chiudi",false,null).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==ACCOUNT||request==CONSENT){
+            if(result!=RESULT_OK||data==null){pendingAccount=null;return;}
+            try{
+                if(request==ACCOUNT){
+                    pendingAccount=data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+                    if(pendingAccount==null){reportResult("Account non selezionato.");return;}
+                    Identity.getAuthorizationClient(this).authorize(DriveCloud.request(pendingAccount))
+                        .addOnSuccessListener(this,this::authorize).addOnFailureListener(this,this::authError);
+                }else authorize(Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));
+            }catch(Exception e){authError(e);}
+            return;
+        }
         if((request!=CREATE_REPORT&&request!=OPEN_REPORT)||result!=RESULT_OK||data==null||data.getData()==null)return;
         reportStatus.setText("Controllo del file in corso…");
         ReportJob.link(this,data.getData(),request==OPEN_REPORT,this::reportResult);

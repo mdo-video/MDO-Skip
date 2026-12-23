@@ -111,7 +111,7 @@ jobs:
           done
           test -s "$apk"
           cp "$apk" dist/MDO-Skip.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/MDO-Skip.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/MDO-Skip.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/MDO-Skip.apk | grep -E "application-icon|launchable-activity|application:"
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -s "app/src/main/res/mipmap-$density/mdo_skip_dock.png"
@@ -145,7 +145,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Nuovo metodo di scrittura su Drive, seconda verifica locale e recupero automatico del collegamento già autorizzato." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Diagnostica con accesso Google opzionale e verifica del TXT via API Drive. Richiede client OAuth Android configurato. Modalità file ancora disponibile." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

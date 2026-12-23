@@ -16,9 +16,31 @@ public final class ReportJob extends JobService {
     private static boolean drive(Uri uri){
         return ReportPolicy.drive(uri.getAuthority());
     }
+    static boolean direct(Context c){return DriveCloud.TARGET.equals(prefs(c).getString("uri",null));}
+    static synchronized void google(Context c,String account,Result callback){
+        SharedPreferences p=prefs(c);
+        String old=p.getString("uri",null);
+        try{
+            if(!schedule(c,true))throw new IllegalStateException();
+        }catch(RuntimeException e){callback.done(reason(e));return;}
+        c.getSystemService(JobScheduler.class).cancel(CHECK);
+        SharedPreferences.Editor change=p.edit();
+        if(!account.equals(p.getString("googleAccount",null)))change.remove("cloudId").remove("creating");
+        change.putString("uri",DriveCloud.TARGET).putString("googleAccount",account)
+            .remove("localRevision").remove("checked").remove("error").remove("written").remove("verify")
+            .remove("retried").remove("sent").putLong("revision",p.getLong("revision",0)+1).apply();
+        if(old!=null&&!DriveCloud.TARGET.equals(old))release(c,Uri.parse(old));
+        send(c,callback);
+    }
     static String status(Context c){
         SharedPreferences p=prefs(c);
         if(!linked(c))return "Sincronizzazione disattivata";
+        if(direct(c)){
+            String account=p.getString("googleAccount","");
+            if(p.getBoolean("error",false))return account+" · "+p.getString("detail","Invio in sospeso");
+            long t=p.getLong("written",0);
+            return account+" · "+(t==0?"Primo invio in attesa":"Verificato online il "+android.text.format.DateFormat.format("dd/MM HH:mm:ss",t));
+        }
         if(!drive(Uri.parse(p.getString("uri",""))))return "Destinazione diversa da Google Drive. Seleziona Collega TXT su Drive.";
         if(p.getBoolean("error",false))return p.getString("detail","Scrittura non riuscita. Riprova o ricollega il TXT.");
         long when=p.getLong("written",0);
@@ -95,7 +117,7 @@ public final class ReportJob extends JobService {
         prefs(c).edit().clear().apply();
         JobScheduler js=c.getSystemService(JobScheduler.class);
         js.cancel(PERIODIC);js.cancel(NOW);js.cancel(CHECK);
-        if(uri!=null)release(c,Uri.parse(uri));
+        if(uri!=null&&!DriveCloud.TARGET.equals(uri))release(c,Uri.parse(uri));
     }
     private static boolean schedule(Context c,boolean periodic){
         JobInfo.Builder job=new JobInfo.Builder(periodic?PERIODIC:NOW,new ComponentName(c,ReportJob.class))
@@ -108,6 +130,14 @@ public final class ReportJob extends JobService {
         Context c=context.getApplicationContext();
         SharedPreferences p=prefs(c);
         String target=p.getString("uri",null);
+        if(direct(c)){
+            try{
+                JobScheduler js=c.getSystemService(JobScheduler.class);
+                if(js.getPendingJob(PERIODIC)==null)schedule(c,true);
+                if(!p.contains("localRevision")&&js.getPendingJob(NOW)==null)schedule(c,false);
+            }catch(RuntimeException ignored){}
+            return;
+        }
         if(target==null||!drive(Uri.parse(target))||!p.getBoolean("verify",false))return;
         try{
             JobScheduler scheduler=c.getSystemService(JobScheduler.class);
@@ -138,6 +168,8 @@ public final class ReportJob extends JobService {
         }
     }
     private static String reason(Exception e){
+        if(e instanceof DriveCloud.Failure failure)return DriveCloud.message(failure.code);
+        if(e instanceof java.util.concurrent.ExecutionException)return "Autorizzazione Google non disponibile. Riprova con Accedi con Google.";
         if(e instanceof SecurityException)return "Accesso negato. Ricollega il TXT dal menu Drive.";
         if(e instanceof FileNotFoundException)return "File non disponibile. Controlla l’account e ricollega il TXT.";
         if(e instanceof IllegalStateException)return "Android non ha attivato la sincronizzazione periodica.";
@@ -212,14 +244,14 @@ public final class ReportJob extends JobService {
     @Override public boolean onStopJob(JobParameters params){active.remove(params);return linked(this);}
     private static void writeReport(Context c,java.util.function.BooleanSupplier valid,String forced)throws Exception{
         SharedPreferences p=prefs(c);
-        String target,body;
+        String target,body,account;
         long revision;
         synchronized(ReportJob.class){
             target=p.getString("uri",null);
             revision=p.getLong("revision",0);
             if(target==null||forced!=null&&!forced.equals(target))return;
             if(!ReportPolicy.shouldWrite(forced!=null,revision,p.getLong("localRevision",p.getBoolean("verify",false)?-1:p.getLong("sent",-1)),p.getBoolean("error",false)&&!p.getBoolean("retried",false)))return;
-            body=p.getString("data","");
+            body=p.getString("data","");account=p.getString("googleAccount","");
         }
         try{
             Uri uri=Uri.parse(target);
@@ -227,6 +259,15 @@ public final class ReportJob extends JobService {
             String version=c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;
             String data="MDO Skip "+version+" | UTC | "+java.time.Instant.now()+"\n"+body;
             if(valid!=null&&!valid.getAsBoolean()||!target.equals(p.getString("uri",null)))return;
+            if(DriveCloud.TARGET.equals(target)){
+                java.util.function.BooleanSupplier live=()->(valid==null||valid.getAsBoolean())&&direct(c)&&account.equals(p.getString("googleAccount",null));
+                DriveCloud.upload(c,p,account,data,live);
+                synchronized(ReportJob.class){
+                    if(live.getAsBoolean())p.edit().putLong("localRevision",revision).putLong("written",System.currentTimeMillis())
+                        .putBoolean("error",false).remove("detail").apply();
+                }
+                return;
+            }
             byte[] bytes=data.getBytes(StandardCharsets.UTF_8);
             boolean retry=valid!=null&&forced!=null;
             save(c,uri,bytes,verify&&p.getBoolean("verify",false)&&!retry);
