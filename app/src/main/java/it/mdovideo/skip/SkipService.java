@@ -18,7 +18,6 @@ import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -216,7 +215,7 @@ public class SkipService extends AccessibilityService {
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
         screenWasReady=screenReady();lastScan=-1;clearGesture();
-        Diagnostics.add(this,"Servizio connesso (0.9.27)");
+        Diagnostics.add(this,"Servizio connesso (0.9.28)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -677,7 +676,10 @@ public class SkipService extends AccessibilityService {
             stopAdPresentation();suspendFullscreen(fullEnabled);report(fullscreen.wanted()?"YouTube in background | fullscreen memorizzato":"YouTube non in primo piano");if(wakeWaiting()||fullscreen.wanted()||(lastYouTube>=0&&now-lastYouTube<10000))schedule(1500);return;
         }
         lastYouTube=now;ytForeground=true;
-        ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();ArrayList<AccessibilityNodeInfo> nodes=new ArrayList<>();q.add(root);
+        PlayerScan<AccessibilityNodeInfo> q=new PlayerScan<>();
+        ArrayList<AccessibilityNodeInfo> nodes=new ArrayList<>();
+        boolean actionableSeen=false;
+        boolean looking=blackEnabled&&curtain!=null&&!curtain.showing();
         AccessibilityNodeInfo skip=null,enter=null,exitNode=null,player=null,reveal=null,toggleNode=null,surface=null,playNode=null;
         Rect playerBounds=null,screen=screenBounds(),disabledBounds=null,surfaceBounds=null;
         tabletHeader=null;
@@ -687,38 +689,55 @@ public class SkipService extends AccessibilityService {
         AccessibilityNodeInfo videoSurface=null;
         Rect videoBounds=null;
         try{
-            while(!q.isEmpty()&&nodes.size()<3000){
-                AccessibilityNodeInfo n=q.removeFirst();nodes.add(n);
+            while(nodes.size()<3000){
+                AccessibilityNodeInfo n=nodes.isEmpty()?root:q.next(AccessibilityNodeInfo::getChild);
+                if(n==null)break;
+                nodes.add(n);
+                String ni=id(n);
                 if(n.isVisibleToUser()){
-                    if(adMarker(n)||fullSkipNode(n))ad=true;
-                    if(screen.width()>screen.height()&&(TabletAd.sponsor(label(n.getText()))||TabletAd.sponsor(label(n.getContentDescription())))){
-                        Rect badge=bounds(n);
-                        if(TabletAd.heading(screen.width(),screen.height(),badge.left,badge.centerY()))tabletHeader=badge;
-                    }
-                    String ni=id(n);
-                    adTimer=AdCurtainPolicy.prefer(adTimer,AdCurtainPolicy.parse(ni,label(n.getText())));
-                    adTimer=AdCurtainPolicy.prefer(adTimer,AdCurtainPolicy.parse(ni,label(n.getContentDescription())));
-                    if((skipId(ni)&&!ni.equals("skip_button"))||fullSkipNode(n)||ni.equals("ad_countdown")||ni.equals("ad_duration_remaining")||ni.equals("ad_progress")||ni.equals("ad_progress_bar")||(AD_IDS.contains(ni)&&playerAncestor(n)))playerAd=true;
+                    String title=label(n.getText()),description=label(n.getContentDescription());
+                    boolean skipLabel=fullSkip(title)||fullSkip(description);
+                    boolean skipControl=skipId(ni);
+                    boolean marker=AD_IDS.contains(ni)||skipControl&&!ni.equals("skip_button")||adText(title)||adText(description);
+                    if(marker||skipLabel)ad=true;
+                    AdCurtainPolicy.Timer timer=AdCurtainPolicy.parse(ni,title);
+                    adTimer=AdCurtainPolicy.prefer(adTimer,timer);
+                    adTimer=AdCurtainPolicy.prefer(adTimer,AdCurtainPolicy.parse(ni,description));
+                    boolean direct=AdCurtainPolicy.immediate(ni,false,false);
+                    boolean playerBadge=AD_IDS.contains(ni)&&!direct&&playerAncestor(n);
+                    if((skipControl&&!ni.equals("skip_button"))||skipLabel||direct||playerBadge)playerAd=true;
                     boolean imminent=!playerAd&&blackEnabled&&warning(n)==0;
                     if(imminent)playerAd=true;
-                    // Yield to the compositor before walking the rest of the page.
-                    // Keep the normal scan for an already actionable Skip button.
-                    if(playerAd&&blackEnabled&&curtain!=null&&!curtain.showing()&&(imminent||AdCurtainPolicy.immediate(ni,false,false)||AD_IDS.contains(ni)&&playerAncestor(n))
-                            &&!skipId(ni)&&!fullSkipNode(n)&&youtubeRoot(n)
-                            &&n.getWindowId()==root.getWindowId()){
+                    // Apply the same geometry and ancestry checks as the final pass as
+                    // soon as the player is known. A feed label alone cannot trigger it.
+                    Rect known=videoBounds!=null?videoBounds:surfaceBounds!=null?surfaceBounds:playerBounds;
+                    boolean local=looking&&!playerAd&&!skipControl&&!skipLabel&&known!=null
+                            &&(marker||timer!=null)&&nearPlayer(known,bounds(n),screen)
+                            &&(playerAncestor(n)||AD_IDS.contains(ni)&&inside(known,bounds(n)));
+                    if(local)playerAd=true;
+                    if(looking&&skipEnabled&&(skipControl||skipLabel||shortSkipNode(n))&&n.isEnabled()&&!waiting(n))
+                        actionableSeen=true;
+                    if(looking&&!actionableSeen&&(imminent||direct||playerBadge||local)
+                            &&!skipControl&&!skipLabel&&youtubeRoot(n)&&n.getWindowId()==root.getWindowId()){
                         Rect app=bounds(root);
                         if(app.intersect(screen)&&Rect.intersects(app,bounds(n))){
                             long signal=SystemClock.elapsedRealtime();
                             boolean legacy=android.os.Build.VERSION.SDK_INT<34&&skipEnabled&&prefs.getBoolean("vision",false);
-                            Rect region=visionWindow==root.getWindowId()&&visualArea!=null&&app.contains(visualArea)
+                            Rect region=known!=null&&app.contains(known)?new Rect(known):
+                                    visionWindow==root.getWindowId()&&visualArea!=null&&app.contains(visualArea)
                                     ?new Rect(visualArea):app;
                             curtain.update(root.getWindowId(),true,app,region,null,legacy,prefs.getBoolean("mono_cutout",true),signal);
                             if(curtain.showing()){
                                 updateAdSound(true,signal);
                                 Diagnostics.add(this,"Nero e audio · primo segnale dopo "+(signal-now)+" ms di scansione");
+                                Diagnostics.add(this,"Rilevamento · durante scansione · nodi "+nodes.size());
                                 schedule(20);return;
                             }
                         }
+                    }
+                    if(screen.width()>screen.height()&&(TabletAd.sponsor(title)||TabletAd.sponsor(description))){
+                        Rect badge=bounds(n);
+                        if(TabletAd.heading(screen.width(),screen.height(),badge.left,badge.centerY()))tabletHeader=badge;
                     }
                     if(isExit(n)&&n.isEnabled()){exit=true;exitNode=n;}
                     if(isEnter(n)&&n.isEnabled())enter=n;
@@ -756,7 +775,7 @@ public class SkipService extends AccessibilityService {
                         disabledSkip=true;Rect b=bounds(n);if(!b.isEmpty())disabledBounds=b;
                     }
                 }
-                for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo c=n.getChild(i);if(c!=null)q.add(c);}
+                q.children(n,n.getChildCount(),looking&&PLAYER_IDS.contains(ni));
             }
             Rect geometry=videoBounds!=null?videoBounds:surfaceBounds!=null?surfaceBounds:playerBounds;
             boolean small=smallPlayer(geometry,screen);
@@ -785,6 +804,7 @@ public class SkipService extends AccessibilityService {
                     updateAdSound(true,signal);
                     Diagnostics.add(this,"Nero e audio · primo segnale dopo "+(signal-now)+" ms di scansione");
                 }
+                Diagnostics.add(this,"Rilevamento · fine scansione · nodi "+nodes.size());
             }
             if(playerAd){if(playerAdSince<0||lastAdEvidence<0||now-lastAdEvidence>1200)playerAdSince=now;lastAdEvidence=now;}
             else if(lastAdEvidence<0||now-lastAdEvidence>1200)playerAdSince=-1;
@@ -893,7 +913,7 @@ public class SkipService extends AccessibilityService {
                     curtain.update(root.getWindowId(),playerAd,app,region,target,legacy,prefs.getBoolean("mono_cutout",true),SystemClock.elapsedRealtime());
                 }else curtain.stop();
             }
-            if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.27 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
+            if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.28 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
             boolean audioAd=playerAd||(lastVisualAd>=0&&now-lastVisualAd<900);
             updateAdSound(audioAd,now);
             boolean allowed=skipEnabled;
@@ -966,7 +986,6 @@ public class SkipService extends AccessibilityService {
             }
         }finally{
             for(AccessibilityNodeInfo n:nodes)n.recycle();
-            while(!q.isEmpty())q.removeFirst().recycle();
         }
         long check=SystemClock.elapsedRealtime();
         if(blackEnabled&&curtain!=null&&!curtain.showing()&&visualArea!=null&&

@@ -6,6 +6,10 @@ public class ReportPolicyTest {
             ||!DriveAuth.failure("Consenso",16).contains("interrotta")
             ||!DriveAuth.failure("Invio",12345).contains("Invio · codice Google 12345"))
             throw new AssertionError("Drive authorization feedback");
+        if(ReportPolicy.safe("Rilevamento · durante scansione · nodi 12")==null
+            ||ReportPolicy.safe("Rilevamento · fine scansione · nodi 3000")==null
+            ||ReportPolicy.safe("Rilevamento · durante scansione · nodi titolo")!=null)
+            throw new AssertionError("Scan counters");
         String online="MDO Skip 0.9.26 | UTC | 2026-12-23T12:00:00Z\nEvento A";
         if(!ReportPolicy.cloudVerified(online,online)||ReportPolicy.cloudVerified(online,online.replace("A","B"))
             ||ReportPolicy.cloudVerified(online,null)||ReportPolicy.cloudVerified("",""))throw new AssertionError("Drive API");

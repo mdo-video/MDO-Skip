@@ -55,6 +55,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/WaitingScore.java app/tests/WaitingScoreTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.WaitingScoreTest
+      - name: Test player scan order
+        run: |
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/PlayerScan.java app/tests/PlayerScanTest.java
+          java -cp /tmp/mdo-tests it.mdovideo.skip.PlayerScanTest
       - name: Test black ad screen policy
         run: |
           javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/AdCurtainPolicy.java app/tests/AdCurtainPolicyTest.java
@@ -145,7 +149,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Accesso Drive: mostra la fase interrotta e il codice di Google quando disponibile. Nessun invio in caso di consenso annullato." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Priorità al player durante la ricerca degli annunci. Lettura progressiva dei controlli, attivazione anticipata del nero su segnali confermati e conteggio dei nodi nella diagnostica." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

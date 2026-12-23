@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 final class ReportPolicy {
     private static final Pattern ALLOWED=Pattern.compile(
         "Nero · primo disegno dopo [0-9]+ ms dalla creazione"+
+        "|Rilevamento · (?:durante|fine) scansione · nodi [0-9]{1,4}"+
         "|Nero e audio · primo segnale dopo [0-9]+ ms di scansione"+
         "|Avvio annuncio · evento Android ricevuto da [0-9]+ ms · audio e nero richiesti"+
         "|Nero · richiesta-disegno [0-9]+ ms · (?:pronto|a freddo)"+
