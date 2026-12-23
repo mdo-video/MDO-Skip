@@ -10,7 +10,43 @@ import java.util.concurrent.Executors;
 public final class ReportJob extends JobService {
     static final String FILE="MDO-Skip-Diagnostica.txt";
     private static final int PERIODIC=6021,NOW=6022,CHECK=6023;
-    private static final java.util.concurrent.ExecutorService worker=Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
+    private static volatile PostAdWindow pending;
+    private static java.util.concurrent.ScheduledFuture<?> delayed;
+
+    static synchronized void cancelPostAd(){
+        pending=null;
+        if(delayed!=null)delayed.cancel(false);
+        delayed=null;
+    }
+    static synchronized void afterAd(Context context){
+        cancelPostAd();
+        Context c=context.getApplicationContext();
+        if(!linked(c))return;
+        PostAdWindow window=new PostAdWindow(android.os.SystemClock.elapsedRealtime());
+        pending=window;
+        delayed=worker.schedule(()->{
+            synchronized(ReportJob.class){
+                if(pending!=window||!linked(c))return;
+                delayed=null;
+                record(c,"Dopo spot · fine osservazione 10 s");
+            }
+            try{
+                writeReport(c,()->pending==window,null);
+            }catch(Exception e){
+                synchronized(ReportJob.class){
+                    if(pending==window&&linked(c))try{schedule(c,false);}catch(RuntimeException ignored){}
+                }
+            }finally{
+                synchronized(ReportJob.class){if(pending==window)pending=null;}
+            }
+        },PostAdWindow.DELAY_MS,java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+    static synchronized void observePlayer(Context c,boolean playing,boolean paused,boolean full,boolean small){
+        if(pending==null)return;
+        String event=pending.observe(android.os.SystemClock.elapsedRealtime(),playing,paused,full,small);
+        if(event!=null)record(c,event);
+    }
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("report",MODE_PRIVATE);}
     static boolean linked(Context c){return prefs(c).contains("uri");}
     private static boolean drive(Uri uri){
@@ -23,6 +59,7 @@ public final class ReportJob extends JobService {
         try{
             if(!schedule(c,true))throw new IllegalStateException();
         }catch(RuntimeException e){callback.done(reason(e));return;}
+        cancelPostAd();
         c.getSystemService(JobScheduler.class).cancel(CHECK);
         SharedPreferences.Editor change=p.edit();
         if(!account.equals(p.getString("googleAccount",null)))change.remove("cloudId").remove("creating");
@@ -59,6 +96,7 @@ public final class ReportJob extends JobService {
             .putLong("revision",p.getLong("revision",0)+1).apply();
     }
     static synchronized void clearReport(Context c){
+        cancelPostAd();
         SharedPreferences p=prefs(c);
         if(!linked(c))return;
         p.edit().remove("data").putLong("revision",p.getLong("revision",0)+1).apply();
@@ -86,6 +124,7 @@ public final class ReportJob extends JobService {
                         SharedPreferences p=prefs(c);
                         String previous=p.getString("uri",null);
                         if(!schedule(c,true))throw new IllegalStateException();
+                        cancelPostAd();
                         p.edit().putString("uri",uri.toString()).putBoolean("verify",true).remove("localRevision").remove("sent").remove("checked").remove("written").remove("error")
                             .putLong("revision",p.getLong("revision",0)+1).apply();
                         if(previous!=null&&!uri.toString().equals(previous))release(c,Uri.parse(previous));
@@ -113,6 +152,7 @@ public final class ReportJob extends JobService {
         }
     }
     static synchronized void disconnect(Context c){
+        cancelPostAd();
         String uri=prefs(c).getString("uri",null);
         prefs(c).edit().clear().apply();
         JobScheduler js=c.getSystemService(JobScheduler.class);

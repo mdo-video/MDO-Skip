@@ -33,7 +33,7 @@ jobs:
           java -cp /tmp/mdo-tests it.mdovideo.skip.AdAudioPolicyTest
       - name: Test filtered diagnostic reports
         run: |
-          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/ReportPolicy.java app/src/main/java/it/mdovideo/skip/AdTiming.java app/src/main/java/it/mdovideo/skip/DriveAuth.java app/tests/ReportPolicyTest.java
+          javac -encoding UTF-8 -d /tmp/mdo-tests app/src/main/java/it/mdovideo/skip/ReportPolicy.java app/src/main/java/it/mdovideo/skip/AdTiming.java app/src/main/java/it/mdovideo/skip/DriveAuth.java app/src/main/java/it/mdovideo/skip/PostAdWindow.java app/tests/ReportPolicyTest.java
           java -cp /tmp/mdo-tests it.mdovideo.skip.ReportPolicyTest
       - name: Test fullscreen policy
         run: |
@@ -149,7 +149,7 @@ jobs:
             echo "Release already exists; increment versionCode and versionName to publish an update."
             exit 0
           fi
-          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Priorità al player durante la ricerca degli annunci. Lettura progressiva dei controlli, attivazione anticipata del nero su segnali confermati e conteggio dei nodi nella diagnostica." --latest
+          gh release create "$tag" dist/MDO-Skip.apk dist/update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MDO Skip $tag" --notes "Diagnostica Drive automatica 10 secondi dopo l’ultimo annuncio. Include lo stato della riproduzione e del player quando rilevabili. Resta attivo il recupero periodico." --latest
       - name: Remove temporary signing key
         if: always()
         run: |

@@ -10,6 +10,16 @@ public class ReportPolicyTest {
             ||ReportPolicy.safe("Rilevamento · fine scansione · nodi 3000")==null
             ||ReportPolicy.safe("Rilevamento · durante scansione · nodi titolo")!=null)
             throw new AssertionError("Scan counters");
+        PostAdWindow post=new PostAdWindow(500);
+        if(PostAdWindow.DELAY_MS!=10000||post.observe(499,true,false,true,false)!=null
+            ||!"Dopo spot · +0 ms · riproduzione non confermata · player ridotto".equals(ReportPolicy.safe(post.observe(500,false,false,false,true)))
+            ||post.observe(700,false,false,false,true)!=null
+            ||!"Dopo spot · +250 ms · riproduzione in pausa · player indeterminato".equals(ReportPolicy.safe(post.observe(750,false,true,false,false)))
+            ||!"Dopo spot · +9999 ms · riproduzione attiva · player fullscreen".equals(ReportPolicy.safe(post.observe(10499,true,false,true,false)))
+            ||post.observe(10500,false,true,false,true)!=null
+            ||ReportPolicy.safe("Dopo spot · fine osservazione 10 s")==null
+            ||ReportPolicy.safe("Dopo spot · +1 ms · riproduzione attiva · player titolo")!=null)
+            throw new AssertionError("Post-ad observations");
         String online="MDO Skip 0.9.26 | UTC | 2026-12-23T12:00:00Z\nEvento A";
         if(!ReportPolicy.cloudVerified(online,online)||ReportPolicy.cloudVerified(online,online.replace("A","B"))
             ||ReportPolicy.cloudVerified(online,null)||ReportPolicy.cloudVerified("",""))throw new AssertionError("Drive API");

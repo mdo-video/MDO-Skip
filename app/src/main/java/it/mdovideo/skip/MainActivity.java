@@ -288,7 +288,7 @@ public class MainActivity extends Activity {
     private void reportOptions(){
         boolean linked=ReportJob.linked(this),direct=ReportJob.direct(this);
         FluidDialog d=new FluidDialog(this,"MDO SKIP · DRIVE","Diagnostica automatica",
-            ReportJob.status(this)+"\n\nAccedi con Google per salvare su Drive gli eventi tecnici filtrati, inclusi quelli già raccolti. L’app crea un TXT privato e lo rilegge online dopo ogni invio. Aggiornamento circa ogni 15 minuti con nuovi eventi. Scollega interrompe gli invii e lascia il file su Drive.");
+            ReportJob.status(this)+"\n\nAccedi con Google per salvare su Drive gli eventi tecnici filtrati, inclusi quelli già raccolti. L’app crea un TXT privato e lo rilegge online dopo ogni invio. Invio automatico 10 secondi dopo la fine rilevata dell’ultimo spot, con lo stato del player se disponibile. Controllo periodico ogni 15 minuti circa. Scollega interrompe gli invii e lascia il file su Drive.");
         if(!direct)d.action("Accedi con Google",true,this::chooseGoogle);
         if(linked){
             d.action("Sincronizza ora",direct,()->{

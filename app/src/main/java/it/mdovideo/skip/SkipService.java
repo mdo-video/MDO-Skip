@@ -215,7 +215,7 @@ public class SkipService extends AccessibilityService {
         if(prefs.getBoolean("fullscreen",true))fullscreen.load(prefs.getString(MODE_KEY,"unknown"));
         wakeRecovery=fullscreen.wanted();
         screenWasReady=screenReady();lastScan=-1;clearGesture();
-        Diagnostics.add(this,"Servizio connesso (0.9.28)");
+        Diagnostics.add(this,"Servizio connesso (0.9.29)");
         notification=new SkipNotification(this,prefs);
         connected=true;
         prefs.edit().putLong("service_connection",System.nanoTime()).apply();
@@ -311,6 +311,7 @@ public class SkipService extends AccessibilityService {
                     ?new Rect(visualArea):app;
             boolean legacy=android.os.Build.VERSION.SDK_INT<34&&prefs.getBoolean("skip",true)&&prefs.getBoolean("vision",false);
             long signal=SystemClock.elapsedRealtime();
+            ReportJob.cancelPostAd();
             curtain.update(root.getWindowId(),true,app,region,null,legacy,
                     prefs.getBoolean("mono_cutout",true),signal);
             updateAdSound(true,signal);
@@ -728,6 +729,7 @@ public class SkipService extends AccessibilityService {
                                     ?new Rect(visualArea):app;
                             curtain.update(root.getWindowId(),true,app,region,null,legacy,prefs.getBoolean("mono_cutout",true),signal);
                             if(curtain.showing()){
+                                ReportJob.cancelPostAd();
                                 updateAdSound(true,signal);
                                 Diagnostics.add(this,"Nero e audio · primo segnale dopo "+(signal-now)+" ms di scansione");
                                 Diagnostics.add(this,"Rilevamento · durante scansione · nodi "+nodes.size());
@@ -851,6 +853,7 @@ public class SkipService extends AccessibilityService {
             if(wasAdSession!=adPresentation){
                 Diagnostics.add(this,"Sessione annuncio | "+(adPresentation?"iniziata":"terminata: evidenza cessata"));
                 if(adPresentation){
+                    ReportJob.cancelPostAd();
                     long detected=SystemClock.elapsedRealtime();
                     String stats=timing.start(detected);
                     if(stats!=null){
@@ -860,8 +863,13 @@ public class SkipService extends AccessibilityService {
                         else if(transition>=0&&detected-transition<=3000)Diagnostics.add(this,"MediaSession · cambio da "+(detected-transition)+" ms");
                         else if(SessionProbe.connected)Diagnostics.add(this,"MediaSession · nessun segnale recente");
                     }
-                }else lastVisualAd=-1;
+                }else{
+                    lastVisualAd=-1;
+                    ReportJob.afterAd(this);
+                }
             }
+            if(!wasAdSession&&!adPresentation&&!ad&&!playerAd&&skip==null&&geometry!=null)
+                ReportJob.observePlayer(this,playing,paused,fullNow,small);
             boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
             // Allow late ad markers before classifying a gesture/back exit without a click.
             if(fullEnabled&&fullscreen.wanted()&&observedNormal&&previousFull&&observedChangeAt>=0&&SystemClock.uptimeMillis()-observedChangeAt<2200&&!fullNow&&small&&enter!=null
@@ -913,7 +921,7 @@ public class SkipService extends AccessibilityService {
                     curtain.update(root.getWindowId(),playerAd,app,region,target,legacy,prefs.getBoolean("mono_cutout",true),SystemClock.elapsedRealtime());
                 }else curtain.stop();
             }
-            if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.28 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
+            if(lastHeartbeat<0||now-lastHeartbeat>=((small||tabletHeader!=null)?4500:15000)){lastHeartbeat=now;Diagnostics.add(this,"0.9.29 | scansione "+(SystemClock.elapsedRealtime()-now)+"ms | player "+(geometry==null?"assente":geometry.toShortString())+" | modo desiderato "+fullscreen.mode()+" | piccolo "+small+" | annuncio player "+playerAd+" | sessione "+adPresentation+" | OCR "+prefs.getBoolean("vision",false)+" | Salta "+(skip!=null)+" | fullscreen controllo "+(enter!=null)+" | gesto "+gestureRunning); }
             boolean audioAd=playerAd||(lastVisualAd>=0&&now-lastVisualAd<900);
             updateAdSound(audioAd,now);
             boolean allowed=skipEnabled;
