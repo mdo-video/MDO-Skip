@@ -264,21 +264,26 @@ public class MainActivity extends Activity {
                 "Seleziona il tuo account per la diagnostica MDO Skip",null,null,null),ACCOUNT);
         }catch(RuntimeException e){reportResult("Selettore account Google non disponibile.");}
     }
-    private void authError(Exception e){
-        int code=e instanceof com.google.android.gms.common.api.ApiException failure?failure.getStatusCode():-1;
-        reportResult(code==10?"Client Android non configurato. Verifica nome pacchetto e firma in Google Cloud.":
-            "Google non ha completato l’accesso (codice "+code+"). Il collegamento precedente resta invariato.");
+    private void authStopped(String message){
+        pendingAccount=null;
+        reportResult(message+"\n\nLa sincronizzazione resta invariata.");
     }
-    private void authorize(AuthorizationResult result){
-        if(pendingAccount==null){reportResult("Seleziona di nuovo l’account.");return;}
+    private void authError(String stage,Exception e){
+        authStopped(DriveCloud.authFailure(stage,e));
+    }
+    private void authorize(AuthorizationResult result,boolean afterConsent){
+        if(pendingAccount==null){authStopped("Account assente. Ripeti la selezione.");return;}
+        if(result==null){authStopped("Risposta Google vuota.");return;}
         if(result.hasResolution()){
+            if(afterConsent){authStopped("Google richiede ancora il consenso per Drive.");return;}
             try{startIntentSenderForResult(result.getPendingIntent().getIntentSender(),CONSENT,null,0,0,0);}
-            catch(Exception e){authError(e);}
-        }else if(result.getAccessToken()!=null){
-            reportStatus.setText("Verifica su Google Drive in corso…");
-            ReportJob.google(this,pendingAccount,this::reportResult);
+            catch(Exception e){authError("Apertura consenso",e);}
+        }else if(!android.text.TextUtils.isEmpty(result.getAccessToken())){
+            String account=pendingAccount;
             pendingAccount=null;
-        }else reportResult("Autorizzazione Drive assente.");
+            reportStatus.setText("Verifica su Google Drive in corso…");
+            ReportJob.google(this,account,this::reportResult);
+        }else authStopped("Google non ha restituito l’autorizzazione per Drive.");
     }
     private void reportOptions(){
         boolean linked=ReportJob.linked(this),direct=ReportJob.direct(this);
@@ -301,16 +306,27 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==ACCOUNT||request==CONSENT){
-            if(result!=RESULT_OK||data==null){pendingAccount=null;return;}
+        if(request==ACCOUNT){
+            pendingAccount=null;
+            if(result!=RESULT_OK||data==null){authStopped("Selezione account interrotta (Android "+result+").");return;}
             try{
-                if(request==ACCOUNT){
-                    pendingAccount=data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
-                    if(pendingAccount==null){reportResult("Account non selezionato.");return;}
-                    Identity.getAuthorizationClient(this).authorize(DriveCloud.request(pendingAccount))
-                        .addOnSuccessListener(this,this::authorize).addOnFailureListener(this,this::authError);
-                }else authorize(Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));
-            }catch(Exception e){authError(e);}
+                pendingAccount=data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+                if(android.text.TextUtils.isEmpty(pendingAccount)){authStopped("Account non selezionato.");return;}
+                Identity.getAuthorizationClient(this).authorize(DriveCloud.request(pendingAccount))
+                    .addOnSuccessListener(this,r->authorize(r,false))
+                    .addOnFailureListener(this,e->authError("Richiesta di accesso",e))
+                    .addOnCanceledListener(this,()->authStopped("Richiesta di accesso interrotta da Google Play Services."));
+            }catch(Exception e){authError("Richiesta di accesso",e);}
+            return;
+        }
+        if(request==CONSENT){
+            // Even a canceled result may carry a Google API status. Never use it to start uploads.
+            if(data==null){authStopped(DriveAuth.interrupted(result));return;}
+            try{
+                AuthorizationResult response=Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data);
+                if(result!=RESULT_OK){authStopped(DriveAuth.interrupted(result));return;}
+                authorize(response,true);
+            }catch(Exception e){authError("Consenso Drive (Android "+result+")",e);}
             return;
         }
         if((request!=CREATE_REPORT&&request!=OPEN_REPORT)||result!=RESULT_OK||data==null||data.getData()==null)return;

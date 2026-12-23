@@ -169,7 +169,7 @@ public final class ReportJob extends JobService {
     }
     private static String reason(Exception e){
         if(e instanceof DriveCloud.Failure failure)return DriveCloud.message(failure.code);
-        if(e instanceof java.util.concurrent.ExecutionException)return "Autorizzazione Google non disponibile. Riprova con Accedi con Google.";
+        if(e instanceof java.util.concurrent.ExecutionException)return DriveCloud.authFailure("Accesso per invio Drive",e.getCause());
         if(e instanceof SecurityException)return "Accesso negato. Ricollega il TXT dal menu Drive.";
         if(e instanceof FileNotFoundException)return "File non disponibile. Controlla l’account e ricollega il TXT.";
         if(e instanceof IllegalStateException)return "Android non ha attivato la sincronizzazione periodica.";

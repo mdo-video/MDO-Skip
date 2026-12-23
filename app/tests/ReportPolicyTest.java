@@ -1,6 +1,11 @@
 package it.mdovideo.skip;
 public class ReportPolicyTest {
     public static void main(String[] args){
+        if(!DriveAuth.interrupted(0).contains("Android 0")
+            ||!DriveAuth.failure("Consenso",10).contains("firma")
+            ||!DriveAuth.failure("Consenso",16).contains("interrotta")
+            ||!DriveAuth.failure("Invio",12345).contains("Invio · codice Google 12345"))
+            throw new AssertionError("Drive authorization feedback");
         String online="MDO Skip 0.9.26 | UTC | 2026-12-23T12:00:00Z\nEvento A";
         if(!ReportPolicy.cloudVerified(online,online)||ReportPolicy.cloudVerified(online,online.replace("A","B"))
             ||ReportPolicy.cloudVerified(online,null)||ReportPolicy.cloudVerified("",""))throw new AssertionError("Drive API");

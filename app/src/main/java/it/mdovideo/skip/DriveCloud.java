@@ -22,6 +22,11 @@ import org.json.JSONObject;
 final class DriveCloud {
     static final String TARGET="google:report";
     private static final String FILES="/drive/v3/files/";
+    static String authFailure(String stage,Throwable error){
+        if(error instanceof com.google.android.gms.common.api.ApiException api)
+            return DriveAuth.failure(stage,api.getStatusCode());
+        return stage+" · "+(error==null?"nessun dettaglio":error.getClass().getSimpleName());
+    }
     static AuthorizationRequest request(String name){
         return AuthorizationRequest.builder().setAccount(new Account(name,"com.google"))
             .setRequestedScopes(Collections.singletonList(new Scope("https://www.googleapis.com/auth/drive.file"))).build();
